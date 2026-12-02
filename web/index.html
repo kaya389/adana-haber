@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Adana Haber">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<title>Adana Haber</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* VOICE: sakin ve hızlı; süs yok, okumak için.
+   IDEA: sabah gazetesinin "kısa kısa" sütunu, saat başlıklarıyla dizilmiş tek sütun.
+   PICTURE: listenin kendisi; okunmamış haberler portakal noktalı.
+   COLOUR/TYPE: beyaz zemin, mürekkep siyahı, tek vurgu Adana portakalı; başlıklar Schibsted Grotesk.
+   LAYOUT: 760px'lik tek sütun; yapışkan üst bar, kayan filtre çipleri, yapışkan saat başlıkları. */
+:root{--bg:#fff;--ink:#141414;--mut:#6b6b6b;--rule:#e9e9e7;--chip:#f2f2f0;--acc:#d6500a;--acc-ink:#fff;--warn:#fff3e3;--warn-ink:#743a00;--ok:#2f9a5a;--yedek:#c99412;--hata:#d14343}
+@media (prefers-color-scheme:dark){:root{--bg:#111214;--ink:#ececec;--mut:#9d9d9d;--rule:#25262a;--chip:#1c1d21;--acc:#ff7c36;--acc-ink:#111;--warn:#2c1e0f;--warn-ink:#ffd2a1}}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%;scroll-padding-top:120px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding-top:env(safe-area-inset-top)}
+.ic{max-width:760px;margin:0 auto}
+.r1{display:flex;align-items:center;gap:2px;padding:4px 6px 0 16px}
+.baslik{flex:1;display:flex;align-items:baseline;gap:8px;text-align:left;background:none;border:0;padding:10px 0;cursor:pointer}
+.baslik b{font:700 24px/1 "Schibsted Grotesk",system-ui,sans-serif;letter-spacing:-.015em}
+.baslik span{font-size:14px;color:var(--mut)}
+.ib{width:44px;height:44px;display:grid;place-items:center;border:0;border-radius:12px;background:none;cursor:pointer}
+.ib:active{background:var(--chip)}
+.ib svg{width:22px;height:22px}
+.ib.don svg{animation:don .9s linear infinite}
+@keyframes don{to{transform:rotate(360deg)}}
+.ara{padding:4px 16px 6px}
+.ara input{width:100%;height:44px;border-radius:12px;border:1px solid var(--rule);background:var(--chip);font-size:16px;padding:0 14px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:6px 16px 10px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--rule);background:var(--chip);font-size:14px;font-weight:500;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.chip .n{font-size:12px;color:var(--mut)}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip[aria-pressed=true] .n{color:inherit;opacity:.7}
+main{max-width:760px;margin:0 auto;padding-bottom:calc(48px + env(safe-area-inset-bottom))}
+.durum{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:12px 16px 10px;font-size:14px;color:var(--mut)}
+.durum b{color:var(--ink);font-weight:600}
+.durum select{height:40px;max-width:100%;border-radius:10px;border:1px solid var(--rule);background:var(--chip);font-size:15px;padding:0 8px}
+.uyari{margin:4px 16px 8px;padding:12px 14px;border-radius:12px;background:var(--warn);color:var(--warn-ink);font-size:14px}
+.kova{position:sticky;top:var(--hh,108px);z-index:2;display:flex;justify-content:space-between;margin:0;padding:8px 16px;background:var(--bg);border-bottom:1px solid var(--rule);font:600 13px/1.2 system-ui,sans-serif;color:var(--mut)}
+.it{position:relative;padding:14px 16px 15px 32px;border-bottom:1px solid var(--rule)}
+.it::before{content:"";position:absolute;left:14px;top:22px;width:8px;height:8px;border-radius:50%;background:var(--acc)}
+.it.ok::before{background:none}
+.it .t{display:block;color:var(--ink);text-decoration:none;font:600 17.5px/1.32 "Schibsted Grotesk",system-ui,sans-serif;text-wrap:pretty;overflow-wrap:anywhere}
+.it.ok .t{color:var(--mut);font-weight:500}
+.meta{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;margin-top:6px;font-size:13px;color:var(--mut)}
+.meta .src{color:var(--ink);font-weight:600}
+.it.ok .meta .src{color:var(--mut)}
+.meta time{white-space:nowrap}
+.ek{border:0;background:var(--chip);font-size:12.5px;font-weight:600;padding:6px 10px;border-radius:999px;cursor:pointer;margin-left:2px}
+.ek[aria-expanded=true]{background:var(--ink);color:var(--bg)}
+.d{margin:5px 0 0;color:var(--mut);font-size:14.5px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.dg{list-style:none;margin:10px 0 0;padding:4px 12px;border-radius:12px;background:var(--chip);font-size:14px}
+.dg li{display:flex;justify-content:space-between;gap:12px;padding:8px 0}
+.dg li+li{border-top:1px solid var(--rule)}
+.dg a{color:var(--ink)}
+.dg span{color:var(--mut);white-space:nowrap}
+.bos{padding:56px 24px;text-align:center;color:var(--mut)}
+.bos b{display:block;color:var(--ink);font:600 18px/1.3 "Schibsted Grotesk",system-ui,sans-serif;margin-bottom:6px}
+.btn{min-height:44px;margin-top:14px;padding:0 18px;border-radius:12px;border:1px solid var(--rule);background:var(--chip);font-weight:600;cursor:pointer}
+details.saglik{margin:28px 16px 0;border:1px solid var(--rule);border-radius:14px;padding:0 14px}
+details.saglik summary{min-height:50px;display:flex;align-items:center;font-weight:600;cursor:pointer}
+.kl{list-style:none;margin:0 0 10px;padding:0}
+.kl li{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:2px 10px;align-items:baseline;padding:9px 0;border-top:1px solid var(--rule);font-size:14px}
+.kl i{width:8px;height:8px;border-radius:50%;background:var(--ok);display:block;transform:translateY(-1px)}
+.kl i.y{background:var(--yedek)}.kl i.x{background:var(--hata)}
+.kl small{grid-column:2/4;color:var(--mut);font-size:12.5px;overflow-wrap:anywhere}
+.kl .sag{color:var(--mut);white-space:nowrap}
+.lej{display:flex;flex-wrap:wrap;gap:4px 14px;padding:0 0 12px;font-size:13px;color:var(--mut)}
+.lej span{display:inline-flex;align-items:center;gap:6px}
+.lej i{width:8px;height:8px;border-radius:50%;background:var(--ok)}.lej i.y{background:var(--yedek)}.lej i.x{background:var(--hata)}
+footer{padding:18px 16px 0;font-size:13px;color:var(--mut)}
+footer a{color:inherit}
+.yeni{position:fixed;top:calc(var(--hh,108px) + 10px);left:50%;transform:translateX(-50%);z-index:6;border:0;background:var(--acc);color:var(--acc-ink);font-weight:700;font-size:14px;padding:12px 18px;border-radius:999px;box-shadow:0 6px 18px rgba(0,0,0,.2);cursor:pointer}
+.toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:9;display:flex;align-items:center;gap:10px;max-width:calc(100% - 32px);padding:8px 8px 8px 16px;border-radius:14px;background:var(--ink);color:var(--bg);font-size:15px;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+.toast button{min-height:40px;border:0;background:none;color:var(--acc);font-weight:700;padding:0 10px;cursor:pointer}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){.ib.don svg{animation:none}}
+</style>
+</head>
+<body>
+<header id="ust">
+  <div class="ic">
+    <div class="r1">
+      <button class="baslik" id="basa" aria-label="Başa dön"><b>Adana</b><span>son 24 saat</span></button>
+      <button class="ib" id="ara-ac" aria-label="Ara" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg></button>
+      <button class="ib" id="yenile" aria-label="Yenile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v5h-5"/></svg></button>
+      <button class="ib" id="hepsi" aria-label="Görünenlerin hepsini okundu say"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 13 4 4L16 7"/><path d="m11 16 1 1L22 7"/></svg></button>
+    </div>
+    <div class="ara" id="ara-kutu" hidden><input type="search" id="ara" placeholder="Başlık, özet ya da kaynakta ara" enterkeyhint="search" autocomplete="off"></div>
+    <nav class="chips" id="chips" aria-label="Filtreler"></nav>
+  </div>
+</header>
+<button class="yeni" id="yeni" hidden>Yeni haberler geldi, göster</button>
+<main>
+  <div class="durum"><span id="ozet">Yükleniyor…</span><select id="kaynak" aria-label="Kaynak"></select></div>
+  <div class="uyari" id="uyari" hidden></div>
+  <section id="liste" aria-live="polite"></section>
+  <div id="sona"></div>
+  <div class="bos" id="bos" hidden></div>
+  <details class="saglik" id="saglik" hidden>
+    <summary id="saglik-ozet">Kaynak durumu</summary>
+    <div class="lej"><span><i></i>doğrudan RSS / sitemap</span><span><i class="y"></i>Google Haberler üzerinden</span><span><i class="x"></i>şu an alınamıyor</span></div>
+    <ul class="kl" id="kl"></ul>
+  </details>
+  <footer>Veriler yarım saatte bir GitHub Actions ile toplanır. Kaynakları değiştirmek için depodaki <code>kaynaklar.json</code> dosyasını düzenle. RSS okuyucu kullanacaksan: <a href="feeds.opml">feeds.opml</a>.</footer>
+</main>
+<div class="toast" id="toast" role="status" hidden><span id="toast-m"></span><button id="toast-b" hidden></button></div>
+<script>
+{
+const $ = s => document.querySelector(s);
+const LS = {
+  al(k, d){ try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  yaz(k, v){ try { localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); } catch (e) {} }
+};
+const KONU = [['kesinti','Kesinti, uyarı'],['asayis','Asayiş'],['belediye','Belediye'],['ekonomi','Ekonomi'],['spor','Spor'],['egitim','Eğitim'],['kultur','Kültür']];
+const TUR = {yerel:'Yerel siteler', ilce:'İlçeler', ulusal:'Ulusal medya', genel:'Google Haberler aramaları', kesinti:'Kesinti aramaları', spor:'Spor'};
+const KOVA = [[1,'Son 1 saat'],[3,'1–3 saat önce'],[6,'3–6 saat önce'],[12,'6–12 saat önce'],[24,'12–24 saat önce'],[1e9,'Daha eski']];
+const PARCA = 80;
+
+let veri = null, bekleyen = null, kmap = {}, liste = [], ciz = 0, sonKova = -1, kovaSay = [], sonYukleme = 0;
+let okundu = LS.al('ah-okundu', {});
+const f = Object.assign({konu:'', okunmamis:false, adana:false, kaynak:'', q:''}, LS.al('ah-filtre', {}));
+f.q = '';
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const trk = s => String(s || '').replace(/I/g,'ı').replace(/İ/g,'i').toLowerCase();
+const href = u => /^https?:\/\//i.test(u || '') ? esc(u) : '#';
+const simdi = () => Date.now() / 1000;
+const iki = n => String(n).padStart(2, '0');
+const saat = z => { const d = new Date(z * 1000); return iki(d.getHours()) + ':' + iki(d.getMinutes()); };
+function zaman(z){
+  const dk = Math.max(0, Math.round((simdi() - z) / 60));
+  if (dk < 1) return 'şimdi';
+  if (dk < 60) return dk + ' dk önce';
+  return saat(z);
+}
+function sureMetni(sn){
+  const dk = Math.round(sn / 60);
+  if (dk < 60) return dk + ' dk';
+  const sa = Math.floor(dk / 60);
+  return sa < 48 ? sa + ' saat' : Math.floor(sa / 24) + ' gün';
+}
+const kovaNo = z => { const sa = (simdi() - z) / 3600; return KOVA.findIndex(k => sa < k[0]); };
+const okunduMu = h => h.x.some(i => okundu[i]);
+function isaretle(h){ const t = Math.floor(simdi()); for (const i of h.x) okundu[i] = t; }
+function okunduKaydet(){ LS.yaz('ah-okundu', okundu); }
+function filtreKaydet(){ const {q, ...kalan} = f; LS.yaz('ah-filtre', kalan); }
+
+function uygun(h, konuYok){
+  if (f.okunmamis && okunduMu(h)) return false;
+  if (f.adana && !h.a) return false;
+  if (!konuYok && f.konu && !h.g.includes(f.konu)) return false;
+  if (f.kaynak) {
+    const kk = h.kk || [h.k];
+    if (f.kaynak.startsWith('tur:')) { const t = f.kaynak.slice(4); if (!kk.some(k => (kmap[k] || {}).y === t)) return false; }
+    else if (!kk.includes(f.kaynak)) return false;
+  }
+  if (f.q) { const q = trk(f.q.trim()); if (q && !trk(h.t + ' ' + h.d + ' ' + h.s + ' ' + h.m.map(m => m[0]).join(' ')).includes(q)) return false; }
+  return true;
+}
+
+function cipler(){
+  const say = {};
+  let toplam = 0;
+  for (const h of veri ? veri.haberler : []) {
+    if (!uygun(h, true)) continue;
+    toplam++;
+    for (const g of h.g) say[g] = (say[g] || 0) + 1;
+  }
+  const c = (id, ad, basili, n) => `<button class="chip" data-c="${id}" aria-pressed="${basili}">${ad}${n != null ? ` <span class="n">${n}</span>` : ''}</button>`;
+  $('#chips').innerHTML = c('', 'Tümü', !f.konu, toplam) + c('okunmamis', 'Okunmamış', f.okunmamis) + c('adana', 'Yalnız Adana', f.adana)
+    + KONU.map(([id, ad]) => c(id, ad, f.konu === id, say[id] || 0)).join('');
+}
+
+function kaynakSecimi(){
+  const sel = $('#kaynak');
+  const sayi = {};
+  for (const h of veri.haberler) for (const k of (h.kk || [h.k])) sayi[k] = (sayi[k] || 0) + 1;
+  const gruplar = {};
+  for (const k of veri.kaynaklar) (gruplar[k.y] = gruplar[k.y] || []).push(k);
+  let html = '<option value="">Tüm kaynaklar</option><optgroup label="Türe göre">'
+    + Object.keys(TUR).filter(t => gruplar[t]).map(t => `<option value="tur:${t}">${TUR[t]}</option>`).join('') + '</optgroup>';
+  for (const t of Object.keys(TUR)) {
+    if (!gruplar[t]) continue;
+    html += `<optgroup label="${TUR[t]}">` + gruplar[t].slice().sort((a, b) => (sayi[b.k] || 0) - (sayi[a.k] || 0))
+      .map(k => `<option value="${esc(k.k)}">${esc(k.s)} (${sayi[k.k] || 0})</option>`).join('') + '</optgroup>';
+  }
+  sel.innerHTML = html;
+  sel.value = f.kaynak;
+  if (sel.value !== f.kaynak) { f.kaynak = ''; sel.value = ''; }
+}
+
+function saglik(){
+  const r = veri.kaynaklar;
+  const calisan = r.filter(k => k.n > 0).length;
+  $('#saglik-ozet').textContent = `Kaynak durumu: ${calisan}/${r.length} kaynaktan bugün haber geldi`;
+  const sira = {x:0, y:1, '':2};
+  const tip = k => (!k.ok || (simdi() - k.ok > 6 * 3600)) ? 'x' : (k.m === 'google' && k.y !== 'ulusal' && !String(k.k).startsWith('a:') ? 'y' : '');
+  $('#kl').innerHTML = r.slice().sort((a, b) => sira[tip(a)] - sira[tip(b)] || b.n - a.n).map(k => {
+    const t = tip(k);
+    const yontem = k.m === 'besleme' ? 'RSS' : k.m === 'sitemap' ? 'sitemap' : 'Google';
+    const not = t === 'x' ? (k.e || 'henüz alınamadı') : (k.e ? k.e : '');
+    return `<li><i class="${t}"></i><span>${esc(k.s)}</span><span class="sag">${k.n} · ${yontem}</span>${not ? `<small>${esc(not)}</small>` : ''}</li>`;
+  }).join('');
+  $('#saglik').hidden = false;
+}
+
+function ozetYaz(){
+  const okunmamis = veri.haberler.filter(h => !okunduMu(h)).length;
+  const filtreli = f.konu || f.okunmamis || f.adana || f.kaynak || f.q;
+  $('#ozet').innerHTML = `Güncelleme <b>${saat(veri.guncel)}</b> · ${veri.haberler.length} haber · ${okunmamis} okunmamış`
+    + (filtreli ? ` · <b>${liste.length}</b> gösteriliyor` : '');
+  const yas = simdi() - veri.guncel;
+  const u = $('#uyari');
+  u.hidden = yas < 3 * 3600;
+  if (!u.hidden) u.textContent = `Son güncelleme ${sureMetni(yas)} önce. GitHub Actions durmuş olabilir: depoda Actions sekmesine bak (kurulum notundaki "Sorun çıkarsa" bölümü).`;
+}
+
+function kart(h, n){
+  const ek = h.m.length ? `<button class="ek" data-n="${n}" aria-expanded="false">+${h.m.length} kaynak</button>` : '';
+  const dg = h.m.length ? `<ul class="dg" hidden>${h.m.map(m => `<li><a href="${href(m[1])}" target="_blank" rel="noopener noreferrer">${esc(m[0])}</a><span>${saat(m[2])}</span></li>`).join('')}</ul>` : '';
+  return `<article class="it${okunduMu(h) ? ' ok' : ''}" data-n="${n}">`
+    + `<a class="t" href="${href(h.u)}" target="_blank" rel="noopener noreferrer">${esc(h.t)}</a>`
+    + `<div class="meta"><span class="src">${esc(h.s)}</span><span aria-hidden="true">·</span><time>${zaman(h.z)}</time>${ek}</div>`
+    + (h.d ? `<p class="d">${esc(h.d)}</p>` : '') + dg + '</article>';
+}
+
+function devam(){
+  if (ciz >= liste.length) return;
+  const son = Math.min(liste.length, ciz + PARCA);
+  let html = '';
+  for (let n = ciz; n < son; n++) {
+    const h = liste[n], kv = kovaNo(h.z);
+    if (kv !== sonKova) { sonKova = kv; html += `<h2 class="kova"><span>${KOVA[kv][1]}</span><span>${kovaSay[kv]}</span></h2>`; }
+    html += kart(h, n);
+  }
+  $('#liste').insertAdjacentHTML('beforeend', html);
+  ciz = son;
+}
+
+function ciz0(){
+  if (!veri) return;
+  liste = veri.haberler.filter(h => uygun(h, false));
+  kovaSay = KOVA.map(() => 0);
+  for (const h of liste) kovaSay[kovaNo(h.z)]++;
+  $('#liste').innerHTML = '';
+  ciz = 0; sonKova = -1;
+  devam();
+  cipler();
+  ozetYaz();
+  const bos = $('#bos');
+  bos.hidden = liste.length > 0;
+  if (!liste.length) bos.innerHTML = veri.haberler.length
+    ? '<b>Bu filtreye uyan haber yok</b>Başka bir konu seç ya da filtreleri temizle.<br><button class="btn" id="temizle">Filtreleri temizle</button>'
+    : '<b>Son 24 saatte haber yok</b>Toplayıcı henüz veri bulamadı; kaynak durumuna bak.';
+}
+
+function hazirla(){
+  kmap = {};
+  for (const k of veri.kaynaklar) kmap[k.k] = k;
+  kaynakSecimi();
+  saglik();
+  ciz0();
+}
+
+let toastZ;
+function toast(mesaj, eylem, fn){
+  $('#toast-m').textContent = mesaj;
+  const b = $('#toast-b');
+  b.hidden = !eylem;
+  b.textContent = eylem || '';
+  b.onclick = () => { $('#toast').hidden = true; fn && fn(); };
+  $('#toast').hidden = false;
+  clearTimeout(toastZ);
+  toastZ = setTimeout(() => { $('#toast').hidden = true; }, 6000);
+}
+
+async function yukle(elle){
+  const btn = $('#yenile');
+  btn.classList.add('don');
+  try {
+    const r = await fetch('news.json?t=' + Date.now(), {cache: 'no-store'});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const metin = await r.text();
+    const yeni = JSON.parse(metin);
+    sonYukleme = Date.now();
+    LS.yaz('ah-veri', metin);
+    if (!veri || elle || window.scrollY < 250) {
+      const ayni = veri && veri.guncel === yeni.guncel;
+      veri = yeni; bekleyen = null; $('#yeni').hidden = true;
+      hazirla();
+      if (elle) { window.scrollTo(0, 0); toast(ayni ? 'Liste zaten güncel' : 'Liste yenilendi'); }
+    } else if (yeni.guncel !== veri.guncel) {
+      bekleyen = yeni;
+      $('#yeni').hidden = false;
+    }
+  } catch (e) {
+    if (!veri) {
+      $('#ozet').textContent = 'Veri alınamadı';
+      const bos = $('#bos');
+      bos.hidden = false;
+      bos.innerHTML = '<b>Henüz haber listesi yok</b>GitHub Actions ilk turu bitirince (birkaç dakika) burada görünecek. Kurulumu yeni yaptıysan biraz bekleyip yenile.<br><button class="btn" id="tekrar">Yeniden dene</button>';
+    } else if (elle) {
+      toast('Bağlantı yok, kayıtlı liste gösteriliyor');
+    }
+  } finally {
+    btn.classList.remove('don');
+  }
+}
+
+// --- olaylar
+$('#chips').addEventListener('click', e => {
+  const b = e.target.closest('.chip');
+  if (!b || !veri) return;
+  const c = b.dataset.c;
+  if (c === '') f.konu = '';
+  else if (c === 'okunmamis') f.okunmamis = !f.okunmamis;
+  else if (c === 'adana') f.adana = !f.adana;
+  else f.konu = f.konu === c ? '' : c;
+  filtreKaydet();
+  ciz0();
+  window.scrollTo(0, 0);
+});
+$('#kaynak').addEventListener('change', e => { f.kaynak = e.target.value; filtreKaydet(); ciz0(); window.scrollTo(0, 0); });
+let araZ;
+$('#ara').addEventListener('input', e => { clearTimeout(araZ); araZ = setTimeout(() => { f.q = e.target.value; ciz0(); }, 160); });
+$('#ara-ac').addEventListener('click', () => {
+  const k = $('#ara-kutu'), ac = k.hidden;
+  k.hidden = !ac;
+  $('#ara-ac').setAttribute('aria-expanded', String(ac));
+  if (ac) $('#ara').focus();
+  else if (f.q) { f.q = ''; $('#ara').value = ''; ciz0(); }
+});
+$('#basa').addEventListener('click', () => window.scrollTo({top: 0, behavior: 'smooth'}));
+$('#yenile').addEventListener('click', () => yukle(true));
+$('#yeni').addEventListener('click', () => {
+  if (bekleyen) { veri = bekleyen; bekleyen = null; hazirla(); }
+  $('#yeni').hidden = true;
+  window.scrollTo(0, 0);
+});
+$('#hepsi').addEventListener('click', () => {
+  if (!liste.length) return;
+  const yedek = JSON.stringify(okundu);
+  const n = liste.filter(h => !okunduMu(h)).length;
+  for (const h of liste) isaretle(h);
+  okunduKaydet();
+  ciz0();
+  toast(`${n} haber okundu sayıldı`, 'Geri al', () => { okundu = JSON.parse(yedek); okunduKaydet(); ciz0(); });
+});
+$('#bos').addEventListener('click', e => {
+  if (e.target.id === 'temizle') { Object.assign(f, {konu:'', okunmamis:false, adana:false, kaynak:''}); f.q = ''; $('#ara').value = ''; $('#kaynak').value = ''; filtreKaydet(); ciz0(); }
+  if (e.target.id === 'tekrar') yukle(true);
+});
+function okuIsaretle(e){
+  const a = e.target.closest('a');
+  if (!a) return;
+  const kartEl = a.closest('.it');
+  if (!kartEl) return;
+  const h = liste[+kartEl.dataset.n];
+  if (!h || okunduMu(h)) return;
+  isaretle(h);
+  okunduKaydet();
+  kartEl.classList.add('ok');
+  ozetYaz();
+}
+$('#liste').addEventListener('click', e => {
+  const b = e.target.closest('.ek');
+  if (b) {
+    const ul = b.closest('.it').querySelector('.dg');
+    const ac = ul.hidden;
+    ul.hidden = !ac;
+    b.setAttribute('aria-expanded', String(ac));
+    return;
+  }
+  okuIsaretle(e);
+});
+$('#liste').addEventListener('auxclick', okuIsaretle);
+
+const gozcu = new IntersectionObserver(g => { if (g[0].isIntersecting) devam(); }, {rootMargin: '900px'});
+gozcu.observe($('#sona'));
+const boyGozcu = new ResizeObserver(() => document.documentElement.style.setProperty('--hh', $('#ust').offsetHeight + 'px'));
+boyGozcu.observe($('#ust'));
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !veri) return;
+  if (Date.now() - sonYukleme > 4 * 60 * 1000) yukle(false);
+  else if (window.scrollY < 250) ciz0();
+});
+setInterval(() => { if (document.visibilityState === 'visible') yukle(false); }, 10 * 60 * 1000);
+
+// --- açılış: önce telefonda kayıtlı son liste, sonra ağdan taze veri
+(function(){
+  const sinir = simdi() - 4 * 86400;
+  for (const k in okundu) if (okundu[k] < sinir) delete okundu[k];
+  okunduKaydet();
+  const kayitli = LS.al('ah-veri', null);
+  if (kayitli && Array.isArray(kayitli.haberler)) { veri = kayitli; hazirla(); }
+  else cipler();
+  yukle(false);
+})();
+}
+</script>
+</body>
+</html>

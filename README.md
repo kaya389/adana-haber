@@ -1,0 +1,73 @@
+# Adana Haber · son 24 saat
+
+Telefonda tek listede, yarım saatte bir kendiliğinden güncellenen Adana haber akışı:
+
+- 32 yerel ve ilçe sitesi (RSS ya da haber sitemap'i otomatik bulunur),
+- 18 ulusal kaynağın Adana haberleri (DHA, AA, İHA, Hürriyet, Sabah, Sözcü…),
+- 10 konu araması: elektrik ve su kesintileri, Büyükşehir, Valilik, ilçe belediyeleri, ilçeler, Adana Demirspor/Adanaspor, Çukurova Üniversitesi.
+
+Aynı haberin farklı sitelerdeki kopyaları tek satırda birleşir ("+3 kaynak").
+
+## Nasıl çalışıyor
+
+Telefondaki bir web sayfası başka sitelerden veri çekemez (tarayıcı güvenliği). Bu yüzden toplama işini GitHub'ın ücretsiz sunucusu yapar: `scripts/topla.py` yarım saatte bir çalışır, sonuç GitHub Pages'te yayınlanan sayfaya yazılır, sen de o sayfayı telefondan açarsın. Public depolarda bu tamamen ücretsizdir.
+
+## Kurulum (bilgisayardan, ~10 dakika)
+
+1. github.com'da oturum aç → sağ üstte **+** → **New repository**. Ad: `adana-haber`, **Public** seç, **Create repository**.
+2. Açılan sayfada **uploading an existing file** bağlantısına tıkla. Zip'i bilgisayarında aç ve içindeki **her şeyi** (`.github` klasörü dahil) sayfaya sürükle → **Commit changes**.
+   - `.github` klasörü yüklenmediyse: **Add file → Create new file**, ad kutusuna `.github/workflows/haber.yml` yaz, zip'teki aynı dosyanın içeriğini yapıştır → **Commit changes**.
+3. **Settings → Pages** → "Build and deployment" altında **Source: GitHub Actions** seç.
+4. **Actions** sekmesi → (sorarsa yeşil "I understand my workflows…" düğmesi) → soldan **Haberleri topla** → **Run workflow** → **Run workflow**. İlk tur 2–5 dakika sürer.
+5. Yeşil tik gelince sayfan hazır: `https://KULLANICI-ADIN.github.io/adana-haber/`
+   - Android (Chrome): ⋮ menü → **Ana ekrana ekle** (ya da **Uygulamayı yükle**).
+   - iPhone (Safari): Paylaş → **Ana Ekrana Ekle**.
+
+Bundan sonra kendiliğinden yarım saatte bir güncellenir; bir şey yapman gerekmez.
+
+## Kullanım
+
+- Turuncu nokta = okunmadı. Başlığa dokununca haber açılır ve okundu sayılır.
+- Üstteki çipler: **Okunmamış**, **Yalnız Adana** (Adana dışı ajans haberlerini gizler), konular (Kesinti, Asayiş, Belediye, Ekonomi, Spor, Eğitim, Kültür).
+- Durum satırındaki seçimle tek kaynağa ya da kaynak türüne (yerel, ilçe, ulusal) daralt.
+- **+3 kaynak**: aynı haberi veren diğer siteler.
+- Çift tik simgesi: görünen her şeyi okundu say (alttan **Geri al**).
+- Sayfanın en altında **Kaynak durumu**: hangi siteden kaç haber geldiği, hangisinin RSS ile, hangisinin Google üzerinden geldiği, hangisinin şu an alınamadığı.
+
+## Kaynak ekle / çıkar
+
+GitHub'da `kaynaklar.json` dosyasını aç → kalem simgesi → düzenle → **Commit changes**. Bir sonraki turda geçerli olur.
+
+- Yeni site: `"siteler"` listesine `{"ad": "Site Adı", "site": "ornek.com", "tur": "yerel"}` ekle (`tur`: `yerel`, `ilce` ya da `spor`).
+- Sitenin RSS adresini biliyorsan aynı satıra `"rss": "https://..."` ekle.
+- Bir kaynağı kapatmak için satıra `"kapali": true` ekle.
+- Yeni konu takibi: `"aramalar"` listesine `{"ad": "Metro", "sorgu": "Adana metro"}` gibi bir satır ekle (Google Haberler araması).
+- Herhangi bir RSS (ör. bir YouTube kanalının beslemesi): `"rss"` listesine `{"ad": "...", "url": "https://..."}`.
+
+## Sınırlar
+
+- **Instagram, X ve Facebook hesapları yok.** Bu platformlar giriş yapmadan içerik okutmuyor, ücretsiz ve kalıcı bir yolu yok. O hesapları kendi uygulamalarında bildirim açarak takip et. (@adana.haberleri'nin sitesi adanahaberleri.net zaten listede.)
+- RSS'i bulunamayan siteler Google Haberler üzerinden gelir; o zaman yalnızca Google'ın taradığı haberler görünür. Kaynak durumunda sarı noktayla işaretlidir.
+- GitHub zamanlanmış işleri yoğunlukta birkaç dakika, bazen daha fazla geciktirebilir.
+- Sayfa herkese açık bir adreste durur (arama motorlarına kapalı); içinde yalnızca haber başlıkları, kısa özetler ve bağlantılar var.
+
+## Sorun çıkarsa
+
+- **"Son güncelleme X saat önce" uyarısı:** Actions sekmesinde son çalışmaya bak. Kırmızıysa tıklayıp hatalı adımı aç; **Run workflow** ile elle tekrar dene.
+- **"Henüz haber listesi yok":** Settings → Pages'te Source'un **GitHub Actions** olduğundan emin ol, sonra workflow'u çalıştır.
+- **Zamanlama durdu:** GitHub, public depolarda 60 gün hareketsiz kalan zamanlanmış işleri kapatır. Workflow bunu önlemek için ayda bir küçük bir commit atar. Yine de kapanırsa Actions sekmesinde **Enable workflow** de.
+- **Bir site hep kırmızı:** siteyi tarayıcıda aç; sayfanın altında RSS bağlantısı varsa `kaynaklar.json`'da o siteye `"rss"` olarak ekle.
+
+## RSS okuyucu tercih edersen
+
+İlk turdan sonra `https://KULLANICI-ADIN.github.io/adana-haber/feeds.opml` adresinde bulunan tüm beslemelerin listesi var. Feeder, Inoreader, Feedly gibi bir uygulamaya "OPML içe aktar" ile yükleyebilirsin.
+
+## Bilgisayarda denemek
+
+```
+python3 scripts/topla.py --kaynaklar kaynaklar.json --durum state.json --cikti site
+cp -r web/. site/
+python3 -m http.server -d site 8000
+```
+
+Sonra tarayıcıda `http://localhost:8000`. Script yalnızca Python 3.10+ standart kütüphanesini kullanır.
