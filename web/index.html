@@ -57,7 +57,13 @@ main{max-width:760px;margin:0 auto;padding-bottom:calc(48px + env(safe-area-inse
 .it{position:relative;padding:14px 16px 15px 32px;border-bottom:1px solid var(--rule)}
 .it::before{content:"";position:absolute;left:14px;top:22px;width:8px;height:8px;border-radius:50%;background:var(--acc)}
 .it.ok::before{background:none}
+.it.cik{overflow:hidden;opacity:0;transition:height .2s ease,padding .2s ease,opacity .15s ease}
 .it .t{display:block;color:var(--ink);text-decoration:none;font:600 17.5px/1.32 "Schibsted Grotesk",system-ui,sans-serif;text-wrap:pretty;overflow-wrap:anywhere}
+.it .t,.it .meta{margin-right:40px}
+.okb{position:absolute;top:2px;right:6px;width:48px;height:48px;display:grid;place-items:center;border:0;border-radius:50%;background:none;color:var(--mut);cursor:pointer;touch-action:manipulation}
+.okb svg{width:26px;height:26px}
+.okb:active{background:var(--chip);color:var(--ok)}
+@media (hover:hover){.okb:hover{color:var(--ok)}}
 .it.ok .t{color:var(--mut);font-weight:500}
 .meta{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;margin-top:6px;font-size:13px;color:var(--mut)}
 .meta .src{color:var(--ink);font-weight:600}
@@ -88,10 +94,10 @@ details.saglik summary{min-height:50px;display:flex;align-items:center;font-weig
 footer{padding:18px 16px 0;font-size:13px;color:var(--mut)}
 footer a{color:inherit}
 .yeni{position:fixed;top:calc(var(--hh,108px) + 10px);left:50%;transform:translateX(-50%);z-index:6;border:0;background:var(--acc);color:var(--acc-ink);font-weight:700;font-size:14px;padding:12px 18px;border-radius:999px;box-shadow:0 6px 18px rgba(0,0,0,.2);cursor:pointer}
-.toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:9;display:flex;align-items:center;gap:10px;max-width:calc(100% - 32px);padding:8px 8px 8px 16px;border-radius:14px;background:var(--ink);color:var(--bg);font-size:15px;box-shadow:0 6px 18px rgba(0,0,0,.25)}
-.toast button{min-height:40px;border:0;background:none;color:var(--acc);font-weight:700;padding:0 10px;cursor:pointer}
+.toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:9;display:flex;align-items:center;gap:10px;width:max-content;max-width:calc(100vw - 32px);padding:8px 8px 8px 16px;border-radius:14px;background:var(--ink);color:var(--bg);font-size:15px;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+.toast button{flex:none;white-space:nowrap;min-height:40px;border:0;background:none;color:var(--acc);font-weight:700;padding:0 10px;cursor:pointer}
 [hidden]{display:none!important}
-@media (prefers-reduced-motion:reduce){.ib.don svg{animation:none}}
+@media (prefers-reduced-motion:reduce){.ib.don svg{animation:none}.it.cik{transition:none}}
 </style>
 </head>
 <body>
@@ -101,7 +107,7 @@ footer a{color:inherit}
       <button class="baslik" id="basa" aria-label="Başa dön"><b>Adana</b><span>son 24 saat</span></button>
       <button class="ib" id="ara-ac" aria-label="Ara" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg></button>
       <button class="ib" id="yenile" aria-label="Yenile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v5h-5"/></svg></button>
-      <button class="ib" id="hepsi" aria-label="Görünenlerin hepsini okundu say"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 13 4 4L16 7"/><path d="m11 16 1 1L22 7"/></svg></button>
+      <button class="ib" id="hepsi" aria-label="Görünenlerin hepsini okundu say ve listeden kaldır" title="Görünenlerin hepsini okundu say ve listeden kaldır"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 13 4 4L16 7"/><path d="m11 16 1 1L22 7"/></svg></button>
     </div>
     <div class="ara" id="ara-kutu" hidden><input type="search" id="ara" placeholder="Başlık, özet ya da kaynakta ara" enterkeyhint="search" autocomplete="off"></div>
     <nav class="chips" id="chips" aria-label="Filtreler"></nav>
@@ -136,6 +142,7 @@ const PARCA = 80;
 
 let veri = null, bekleyen = null, kmap = {}, liste = [], ciz = 0, sonKova = -1, kovaSay = [], sonYukleme = 0;
 let okundu = LS.al('ah-okundu', {});
+let gizli = LS.al('ah-gizli', {});   // tik ile kaldırılanlar: listede bir daha görünmez
 const f = Object.assign({konu:'', okunmamis:false, adana:false, kaynak:'', q:''}, LS.al('ah-filtre', {}));
 f.q = '';
 
@@ -161,9 +168,13 @@ const kovaNo = z => { const sa = (simdi() - z) / 3600; return KOVA.findIndex(k =
 const okunduMu = h => h.x.some(i => okundu[i]);
 function isaretle(h){ const t = Math.floor(simdi()); for (const i of h.x) okundu[i] = t; }
 function okunduKaydet(){ LS.yaz('ah-okundu', okundu); }
+const gizliMi = h => h.x.some(i => gizli[i]);
+function gizliKaydet(){ LS.yaz('ah-gizli', gizli); }
+const kalanlar = () => veri.haberler.filter(h => !gizliMi(h));
 function filtreKaydet(){ const {q, ...kalan} = f; LS.yaz('ah-filtre', kalan); }
 
 function uygun(h, konuYok){
+  if (gizliMi(h)) return false;
   if (f.okunmamis && okunduMu(h)) return false;
   if (f.adana && !h.a) return false;
   if (!konuYok && f.konu && !h.g.includes(f.konu)) return false;
@@ -192,7 +203,7 @@ function cipler(){
 function kaynakSecimi(){
   const sel = $('#kaynak');
   const sayi = {};
-  for (const h of veri.haberler) for (const k of (h.kk || [h.k])) sayi[k] = (sayi[k] || 0) + 1;
+  for (const h of kalanlar()) for (const k of (h.kk || [h.k])) sayi[k] = (sayi[k] || 0) + 1;
   const gruplar = {};
   for (const k of veri.kaynaklar) (gruplar[k.y] = gruplar[k.y] || []).push(k);
   let html = '<option value="">Tüm kaynaklar</option><optgroup label="Türe göre">'
@@ -223,10 +234,11 @@ function saglik(){
 }
 
 function ozetYaz(){
-  const okunmamis = veri.haberler.filter(h => !okunduMu(h)).length;
+  const kalan = kalanlar();
+  const okunmamis = kalan.filter(h => !okunduMu(h)).length;
   const filtreli = f.konu || f.okunmamis || f.adana || f.kaynak || f.q;
-  $('#ozet').innerHTML = `Güncelleme <b>${saat(veri.guncel)}</b> · ${veri.haberler.length} haber · ${okunmamis} okunmamış`
-    + (filtreli ? ` · <b>${liste.length}</b> gösteriliyor` : '');
+  $('#ozet').innerHTML = `Güncelleme <b>${saat(veri.guncel)}</b> · ${kalan.length} haber · ${okunmamis} okunmamış`
+    + (filtreli ? ` · <b>${liste.filter(h => !gizliMi(h)).length}</b> gösteriliyor` : '');
   const yas = simdi() - veri.guncel;
   const u = $('#uyari');
   u.hidden = yas < 3 * 3600;
@@ -238,6 +250,7 @@ function kart(h, n){
   const dg = h.m.length ? `<ul class="dg" hidden>${h.m.map(m => `<li><a href="${href(m[1])}" target="_blank" rel="noopener noreferrer">${esc(m[0])}</a><span>${saat(m[2])}</span></li>`).join('')}</ul>` : '';
   return `<article class="it${okunduMu(h) ? ' ok' : ''}" data-n="${n}">`
     + `<a class="t" href="${href(h.u)}" target="_blank" rel="noopener noreferrer">${esc(h.t)}</a>`
+    + '<button class="okb" aria-label="Okundu, listeden kaldır" title="Okundu, listeden kaldır"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12.4 2.8 2.8 5.4-5.6"/></svg></button>'
     + `<div class="meta"><span class="src">${esc(h.s)}</span><span aria-hidden="true">·</span><time>${zaman(h.z)}</time>${ek}</div>`
     + (h.d ? `<p class="d">${esc(h.d)}</p>` : '') + dg + '</article>';
 }
@@ -267,9 +280,11 @@ function ciz0(){
   ozetYaz();
   const bos = $('#bos');
   bos.hidden = liste.length > 0;
-  if (!liste.length) bos.innerHTML = veri.haberler.length
-    ? '<b>Bu filtreye uyan haber yok</b>Başka bir konu seç ya da filtreleri temizle.<br><button class="btn" id="temizle">Filtreleri temizle</button>'
-    : '<b>Son 24 saatte haber yok</b>Toplayıcı henüz veri bulamadı; kaynak durumuna bak.';
+  if (!liste.length) bos.innerHTML = !veri.haberler.length
+    ? '<b>Son 24 saatte haber yok</b>Toplayıcı henüz veri bulamadı; kaynak durumuna bak.'
+    : !kalanlar().length
+    ? '<b>Hepsini okudun</b>Yeni haber gelince burada görünecek.'
+    : '<b>Bu filtreye uyan haber yok</b>Başka bir konu seç ya da filtreleri temizle.<br><button class="btn" id="temizle">Filtreleri temizle</button>';
 }
 
 function hazirla(){
@@ -281,7 +296,7 @@ function hazirla(){
 }
 
 let toastZ;
-function toast(mesaj, eylem, fn){
+function toast(mesaj, eylem, fn, sure = 6000){
   $('#toast-m').textContent = mesaj;
   const b = $('#toast-b');
   b.hidden = !eylem;
@@ -289,7 +304,57 @@ function toast(mesaj, eylem, fn){
   b.onclick = () => { $('#toast').hidden = true; fn && fn(); };
   $('#toast').hidden = false;
   clearTimeout(toastZ);
-  toastZ = setTimeout(() => { $('#toast').hidden = true; }, 6000);
+  toastZ = setTimeout(() => { $('#toast').hidden = true; }, sure);
+}
+
+// --- tik: okundu say ve listeden kaldır (bir daha görünmez)
+const azHareket = matchMedia('(prefers-reduced-motion: reduce)');
+function kovaBasligi(el){ let p = el.previousElementSibling; while (p && !p.classList.contains('kova')) p = p.previousElementSibling; return p; }
+function kovaSayiDegis(b, d){
+  if (!b) return;
+  const s = b.lastElementChild, n = Math.max(0, (+s.textContent || 0) + d);
+  s.textContent = n;
+  b.hidden = n === 0;
+}
+function stilSifirla(el){ el.classList.remove('cik'); el.style.height = el.style.paddingTop = el.style.paddingBottom = ''; }
+function kapat(el, h){
+  const bitir = () => { stilSifirla(el); if (gizliMi(h)) el.hidden = true; };
+  if (azHareket.matches) { bitir(); return; }
+  el.style.height = el.offsetHeight + 'px';
+  void el.offsetHeight;
+  el.classList.add('cik');
+  el.style.height = '0px';
+  el.style.paddingTop = el.style.paddingBottom = '0px';
+  setTimeout(bitir, 230);
+}
+function sonrasi(){
+  cipler();
+  ozetYaz();
+  if (liste.every(gizliMi)) ciz0();
+}
+function kaldir(el){
+  const h = el && liste[+el.dataset.n];
+  if (!h || gizliMi(h)) return;
+  const once = h.x.map(i => [i, okundu[i], gizli[i]]);
+  const t = Math.floor(simdi());
+  for (const i of h.x) { okundu[i] = t; gizli[i] = t; }
+  okunduKaydet(); gizliKaydet();
+  const kb = kovaBasligi(el);
+  kovaSayiDegis(kb, -1);
+  kapat(el, h);
+  sonrasi();
+  toast('Okundu, listeden kaldırıldı', 'Geri al', () => {
+    for (const [i, o, g] of once) {
+      if (o === undefined) delete okundu[i]; else okundu[i] = o;
+      if (g === undefined) delete gizli[i]; else gizli[i] = g;
+    }
+    okunduKaydet(); gizliKaydet();
+    if (!el.isConnected) { ciz0(); return; }
+    stilSifirla(el);
+    el.hidden = false;
+    kovaSayiDegis(kb, +1);
+    sonrasi();
+  });
 }
 
 async function yukle(elle){
@@ -356,13 +421,18 @@ $('#yeni').addEventListener('click', () => {
   window.scrollTo(0, 0);
 });
 $('#hepsi').addEventListener('click', () => {
-  if (!liste.length) return;
-  const yedek = JSON.stringify(okundu);
-  const n = liste.filter(h => !okunduMu(h)).length;
-  for (const h of liste) isaretle(h);
-  okunduKaydet();
+  const hedef = liste.filter(h => !gizliMi(h));
+  if (!hedef.length) return;
+  const yedekO = JSON.stringify(okundu), yedekG = JSON.stringify(gizli);
+  const t = Math.floor(simdi());
+  for (const h of hedef) for (const i of h.x) { okundu[i] = t; gizli[i] = t; }
+  okunduKaydet(); gizliKaydet();
   ciz0();
-  toast(`${n} haber okundu sayıldı`, 'Geri al', () => { okundu = JSON.parse(yedek); okunduKaydet(); ciz0(); });
+  window.scrollTo(0, 0);
+  toast(`${hedef.length} haber okundu, listeden kaldırıldı`, 'Geri al', () => {
+    okundu = JSON.parse(yedekO); gizli = JSON.parse(yedekG);
+    okunduKaydet(); gizliKaydet(); ciz0();
+  }, 10000);
 });
 $('#bos').addEventListener('click', e => {
   if (e.target.id === 'temizle') { Object.assign(f, {konu:'', okunmamis:false, adana:false, kaynak:''}); f.q = ''; $('#ara').value = ''; $('#kaynak').value = ''; filtreKaydet(); ciz0(); }
@@ -381,6 +451,8 @@ function okuIsaretle(e){
   ozetYaz();
 }
 $('#liste').addEventListener('click', e => {
+  const tik = e.target.closest('.okb');
+  if (tik) { kaldir(tik.closest('.it')); return; }
   const b = e.target.closest('.ek');
   if (b) {
     const ul = b.closest('.it').querySelector('.dg');
@@ -409,7 +481,8 @@ setInterval(() => { if (document.visibilityState === 'visible') yukle(false); },
 (function(){
   const sinir = simdi() - 4 * 86400;
   for (const k in okundu) if (okundu[k] < sinir) delete okundu[k];
-  okunduKaydet();
+  for (const k in gizli) if (gizli[k] < sinir) delete gizli[k];
+  okunduKaydet(); gizliKaydet();
   const kayitli = LS.al('ah-veri', null);
   if (kayitli && Array.isArray(kayitli.haberler)) { veri = kayitli; hazirla(); }
   else cipler();
