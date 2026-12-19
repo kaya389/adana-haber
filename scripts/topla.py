@@ -35,7 +35,10 @@ TR = timezone(timedelta(hours=3))
 PENCERE_SAAT = 24          # sayfada gösterilecek süre
 SAKLA_SAAT = 72            # durum dosyasında tutulacak süre
 GOOGLE_ARALIK_DK = 55      # aynı Google sorgusunu en sık bu kadar dakikada bir sor
-KESIF_ARALIK_SAAT = 12     # besleme bulunamayan siteyi bu kadar saatte bir yeniden dene
+KESIF_ARALIK_SAAT = 12     # besleme bulunamayan ya da bayatlayan siteyi bu kadar saatte bir yeniden dene
+SAYFA_KESIF_SAAT = 24      # ana sayfadan okunan sitede günde bir gerçek besleme ara
+HTML_EN_AZ = 5             # ana sayfa yedeği için en az bu kadar haber bağlantısı gerekir
+KESIF_SURUMU = 2           # keşif mantığı değişince artır: eski "bulunamadı" kararları beklemeden yeniden denenir
 ZAMAN_ASIMI = 15
 MAKS_BAYT = 6_000_000
 UA = ("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
@@ -47,9 +50,10 @@ YAYGIN_YOLLAR = [
     "/rss/son-dakika", "/rss/tum-haberler", "/rss/haberler", "/rss/gundem",
     "/export/rss", "/index.rss", "/sitemap-news.xml", "/news-sitemap.xml",
     "/sitemap/news.xml", "/sitemaps/news.xml", "/sitemap_news.xml",
-    "/googlenews.xml", "/sitemap/googlenews.xml",
+    "/googlenews.xml", "/sitemap/googlenews.xml", "/news_sitemap.xml",
+    "/rss.php", "/feed.xml", "/atom.xml", "/rss/manset", "/rss/sondakika.xml",
 ]
-MAKS_KESIF_ISTEK = 16
+MAKS_KESIF_ISTEK = 24
 
 
 # ----------------------------------------------------------------- HTTP
@@ -243,8 +247,8 @@ def _atom_link(el):
 def _xml_ayristir(kok):
     ad = _ad(kok.tag)
     if ad == "sitemapindex":
-        locs = [_metin(sm, "loc") for sm in kok if _ad(sm.tag) == "sitemap"]
-        return "endeks", [l for l in locs if l]
+        alt = [(_metin(sm, "loc"), _metin(sm, "lastmod")) for sm in kok if _ad(sm.tag) == "sitemap"]
+        return "endeks", [(loc, lm) for loc, lm in alt if loc]
     ogeler = []
     if ad in ("rss", "rdf"):
         for it in kok.iter():
@@ -411,19 +415,57 @@ def etiketle(metin):
 
 # ----------------------------------------------------------------- keşif
 
+def _alan(url):
+    return urllib.parse.urlsplit(url).netloc.lower().split("@")[-1].split(":")[0].removeprefix("www.")
+
+
+def _ayni_site(url, taban):
+    a, b = _alan(url), _alan(taban)
+    return bool(a and b) and (a == b or a.endswith("." + b) or b.endswith("." + a))
+
+
+# Yolun içinde ayrı bir parça olarak rss/feed/atom geçiyorsa besleme adayıdır:
+# /rss, /feed/, /rss.xml, /rss/gundem, /rss-genel-0.xml, /index.php?rss=1 ...
+BESLEME_YOL_RX = re.compile(r"(^|[/\-_.=])(rss|feed|atom)([/\-_.?=&]|$)", re.I)
+
+
 def _html_beslemeleri(html_metin, taban):
     adaylar = []
     for etiket in re.findall(r"<link\b[^>]*>", html_metin, re.I):
         if re.search(r"application/(rss|atom)\+xml", etiket, re.I):
             m = re.search(r"href=[\"']([^\"']+)", etiket, re.I)
             if m and "comment" not in m.group(1).lower() and "yorum" not in m.group(1).lower():
-                adaylar.append(urllib.parse.urljoin(taban, html.unescape(m.group(1))))
+                adaylar.append(urllib.parse.urljoin(taban, html.unescape(m.group(1).strip())))
     for href in re.findall(r"<a\b[^>]*href=[\"']([^\"'#]+)", html_metin, re.I):
-        h = href.lower()
-        if (re.search(r"(^|/)(rss|feed)(/|\.xml|$|\?)", h) or h.endswith((".rss", "rss.xml"))) \
-                and "comment" not in h and not h.startswith(("javascript", "mailto")):
-            adaylar.append(urllib.parse.urljoin(taban, html.unescape(href)))
-    return adaylar
+        h = html.unescape(href).strip()
+        hl = h.lower()
+        if hl.startswith(("javascript", "mailto", "tel:")):
+            continue
+        tam = urllib.parse.urljoin(taban, h)
+        p = urllib.parse.urlsplit(tam.lower())
+        yol = p.path + ("?" + p.query if p.query else "")
+        if BESLEME_YOL_RX.search(yol) and not re.search(r"comment|yorum", yol) and _ayni_site(tam, taban):
+            adaylar.append(tam)
+    return list(dict.fromkeys(adaylar))
+
+
+def _html_mi(metin):
+    """Sunucunun döndürdüğü şey bir HTML sayfası mı (besleme listesi olabilir)?"""
+    return bool(re.search(r"<(html|head|body|a|div|table|meta)\b", metin[:20000], re.I))
+
+
+def _alt_sitemap_sec(alt):
+    """Sitemap endeksinden okunacak alt sitemap'leri seçer, en yenisi önce.
+    alt: [(adres, lastmod)]. Haber adlıları tercih eder; tarih yoksa listenin iki ucunu dener
+    (bazı siteler eskiden yeniye, bazıları yeniden eskiye sıralar)."""
+    haber = [a for a in alt if re.search(r"news|haber|google|gundem|son-?dakika", a[0], re.I)]
+    havuz = haber or alt
+    if havuz and all(lm for _, lm in havuz):
+        sirali = sorted(havuz, key=lambda a: (tarih_coz(a[1]) or datetime.min.replace(tzinfo=timezone.utc)),
+                        reverse=True)
+        return [loc for loc, _ in sirali[:3]]
+    locs = [loc for loc, _ in havuz]
+    return list(dict.fromkeys(locs[:2] + locs[-2:]))
 
 
 def besleme_dene(url, simdi):
@@ -432,9 +474,8 @@ def besleme_dene(url, simdi):
     metin = coz(veri, ctype)
     tur, ogeler = ayristir(metin)
     if tur == "endeks":
-        alt = [l for l in ogeler if re.search(r"news|haber|google", l, re.I)][:2]
         toplam = []
-        for a in alt:
+        for a in _alt_sitemap_sec(ogeler):
             try:
                 _, ct2, v2 = getir(a)
                 t2, o2 = ayristir(coz(v2, ct2))
@@ -444,8 +485,65 @@ def besleme_dene(url, simdi):
                 continue
         return ("sitemap" if toplam else "bilinmiyor"), toplam, son_url, None
     if tur == "bilinmiyor":
-        return tur, [], son_url, (metin if "<html" in metin[:3000].lower() else None)
+        return tur, [], son_url, (metin if _html_mi(metin) else None)
     return tur, ogeler, son_url, None
+
+
+# ----------------------------------------------------------------- ana sayfa yedeği
+
+SAYFA_DISLA_RX = re.compile(
+    # kategori, etiket, yazar, sayfalama, arama gibi liste sayfaları
+    r"/(category|categories|kategori|etiket|tag|tags|konu|yazar|yazarlar|author|authors|page|sayfa|"
+    r"arama|search|iletisim|kunye|hakkimizda|hakkinda|reklam|uyelik|giris|kayit|login|register|"
+    r"rss|feed|wp-admin|wp-content|wp-json|amp)(/|$|\.)"
+    # gizlilik politikası, KVKK metni gibi sabit sayfalar
+    r"|/(gizlilik|kvkk|cerez|cookie|kullanim-kosul|aydinlatma|iletisim|kunye|reklam|abonelik)[\w-]*/?$",
+    re.I)
+DOSYA_RX = re.compile(r"\.(jpe?g|png|gif|webp|svg|pdf|mp4|mp3|zip|css|js)$", re.I)
+
+
+def _haber_yolu_mu(yol):
+    """Adres bir haber sayfasına mı benziyor (menü, kategori, sabit sayfa değil)?"""
+    parcalar = [s for s in yol.split("/") if s]
+    if not parcalar or SAYFA_DISLA_RX.search(yol) or DOSYA_RX.search(yol):
+        return False
+    son = parcalar[-1]
+    if re.search(r"\d{3,}", yol):                 # /haber/12345, -23363.html, /h/12345
+        return True
+    if re.search(r"/20\d\d/\d{1,2}/", yol):        # tarihli WordPress adresi
+        return True
+    return son.count("-") >= 3                     # uzun kısa ad: /kozanda-yolcu-otobusu-devrildi/
+
+
+def html_haberleri(metin, taban, en_cok=80):
+    """Beslemesi olmayan sitenin ana sayfasından haber bağlantılarını çıkarır.
+    Tarih bilinmez; haber ilk görüldüğü saatle listelenir."""
+    goruldu, ogeler = set(), []
+    for m in re.finditer(r"<a\b([^>]*)>(.*?)</a\s*>", metin, re.S | re.I):
+        nit, ic = m.group(1), m.group(2)
+        hm = re.search(r"href\s*=\s*[\"']([^\"'#]+)", nit, re.I)
+        if not hm:
+            continue
+        url = link_normal(hm.group(1), taban)
+        if not url or not _ayni_site(url, taban):
+            continue
+        if not _haber_yolu_mu(urllib.parse.unquote(urllib.parse.urlsplit(url).path)):
+            continue
+        baslik = temiz_metin(ic)
+        if len(baslik) < 20:  # resimli bağlantı: başlık title/alt niteliğinde olabilir
+            t = re.search(r"\b(?:title|alt)\s*=\s*[\"']([^\"']{20,})[\"']", nit + " " + ic, re.I)
+            baslik = temiz_metin(t.group(1)) if t else baslik
+        baslik = re.sub(r"^\d{1,2}[:.]\d{2}\s*[-–|:]?\s*", "", baslik).strip()
+        if len(baslik) < 20 or len(baslik.split()) < 4:
+            continue
+        anahtar = kimlik(url)
+        if anahtar in goruldu:
+            continue
+        goruldu.add(anahtar)
+        ogeler.append({"baslik": baslik[:300], "link": url, "tarih": "", "ozet": ""})
+        if len(ogeler) >= en_cok:
+            break
+    return ogeler
 
 
 def _taze_sayisi(ogeler, simdi):
@@ -504,9 +602,13 @@ def kesfet(site, simdi):
             en_iyi = (puan, aday, tur, ogeler)
         if puan[0] >= 5:
             break
-    if en_iyi is None:
-        raise Hata("besleme bulunamadı")
-    return en_iyi[1], en_iyi[2], en_iyi[3]
+    if en_iyi is not None:
+        return en_iyi[1], en_iyi[2], en_iyi[3]
+    # Besleme yok: haberleri ana sayfadaki bağlantılardan oku
+    sayfa = html_haberleri(ana_html, taban_url)
+    if len(sayfa) >= HTML_EN_AZ:
+        return taban_url, "html", sayfa
+    raise Hata(f"besleme bulunamadı, ana sayfada da haber bağlantısı yok ({len(sayfa)})")
 
 
 # ----------------------------------------------------------------- kaynaklar
@@ -538,34 +640,82 @@ def kaynaklari_oku(yol):
     return liste
 
 
+def _kayitliyi_oku(url, tur, simdi):
+    """Daha önce bulunmuş kaynağı okur: (tur, ogeler) ya da Hata."""
+    if tur == "html":
+        son_url, ctype, veri = getir(url)
+        ogeler = html_haberleri(coz(veri, ctype), son_url)
+        if len(ogeler) < HTML_EN_AZ:
+            raise Hata("ana sayfada haber bağlantısı bulunamadı")
+        return "html", ogeler
+    t, ogeler, _, _ = besleme_dene(url, simdi)
+    if t in ("besleme", "sitemap") and ogeler:
+        return t, ogeler
+    raise Hata("besleme boş ya da okunamadı")
+
+
 def site_calistir(k, fd, simdi):
     """Doğrudan site/RSS kaynağı. fd: bu kaynağın durum kaydı (yerinde güncellenir)."""
     simdi_s = simdi.timestamp()
     zorunlu = k.get("rss")
-    url = zorunlu or (fd.get("url") if fd.get("tur") in ("besleme", "sitemap") and fd.get("hata_say", 0) < 3 else None)
+    ogeler = None
+    if fd.get("ks") != KESIF_SURUMU:
+        fd["ks"] = KESIF_SURUMU
+        fd["kesif_at"] = 0
+    kayitli = fd.get("url") if fd.get("tur") in ("besleme", "sitemap", "html") and fd.get("hata_say", 0) < 3 else None
+    url = zorunlu or kayitli
     if url:
         try:
-            tur, ogeler, _, _ = besleme_dene(url, simdi)
-            if tur in ("besleme", "sitemap") and ogeler:
-                fd.update(url=url, tur=tur, hata_say=0, hata="", son_ok=simdi_s, yontem=tur)
-                return ogeler
-            raise Hata("besleme boş ya da okunamadı")
+            tur, ogeler = _kayitliyi_oku(url, "besleme" if zorunlu else fd["tur"], simdi)
+            fd.update(url=url, tur=tur, hata_say=0, hata="", kesif_hata="", son_ok=simdi_s, yontem=tur)
         except Hata as e:
             fd["hata_say"] = fd.get("hata_say", 0) + 1
             fd["hata"] = str(e)
+            ogeler = None
             if zorunlu or fd["hata_say"] < 3:
                 return None
-    if k["tip"] != "site":
-        return None
+    if k["tip"] != "site" or zorunlu:
+        return ogeler
+
+    if ogeler is not None:
+        # Okundu. Ama 24 saattir hiç taze haber gelmiyorsa (yanlış ya da ölü besleme seçilmiş olabilir)
+        # ya da haberler ana sayfadan okunuyorsa, arada bir daha iyi bir besleme ara.
+        taze = _taze_sayisi(ogeler, simdi)
+        if taze:
+            fd["son_taze"] = simdi_s
+        if fd["tur"] == "html":
+            aralik = SAYFA_KESIF_SAAT
+        elif not taze and simdi_s - fd.get("son_taze", 0) > PENCERE_SAAT * 3600:
+            aralik = KESIF_ARALIK_SAAT
+        else:
+            return ogeler
+        if simdi_s - fd.get("kesif_at", 0) < aralik * 3600:
+            return ogeler
+        fd["kesif_at"] = simdi_s
+        try:
+            url2, tur2, og2 = kesfet(k["site"], simdi)
+        except Hata:
+            return ogeler
+        taze2 = _taze_sayisi(og2, simdi)
+        if url2 != url and tur2 != "html" and (fd["tur"] == "html" or taze2 > taze):
+            fd.update(url=url2, tur=tur2, yontem=tur2)
+            if taze2:
+                fd["son_taze"] = simdi_s
+            return og2
+        return ogeler
+
     if simdi_s - fd.get("kesif_at", 0) < KESIF_ARALIK_SAAT * 3600 and not fd.get("url"):
         return None  # yakın zamanda denendi, bulunamadı: Google yedeği devrede
     fd["kesif_at"] = simdi_s
     try:
         url, tur, ogeler = kesfet(k["site"], simdi)
-        fd.update(url=url, tur=tur, hata_say=0, hata="", son_ok=simdi_s, yontem=tur)
+        fd.update(url=url, tur=tur, hata_say=0, hata="", kesif_hata="", son_ok=simdi_s, yontem=tur)
+        if _taze_sayisi(ogeler, simdi):
+            fd["son_taze"] = simdi_s
         return ogeler
     except Hata as e:
-        fd.update(url=None, tur=None, hata=str(e), yontem="google")
+        # Google yedeği bu hatayı silmesin: neden doğrudan okunamadığı kaynak listesinde görünsün
+        fd.update(url=None, tur=None, hata=str(e), kesif_hata=str(e), yontem="google")
         return None
 
 
@@ -722,8 +872,17 @@ def calistir(kaynak_yolu, durum_yolu, cikti_dizini, simdi=None, google_bekle=Tru
         if not ham:
             continue
         fd = durum_k[sid]
-        ilk_kez = not fd.get("once_ok")
+        # Ana sayfadan ilk kez okunan sitenin mevcut haberleri tarihsizdir; hepsi "yeni" görünüp
+        # listeyi doldurmasın diye o tur eski sayılır (Google'dan daha önce veri gelmiş olsa bile).
+        sayfadan = fd.get("yontem") == "html"
+        ilk_kez = not fd.get("once_ok") or (sayfadan and not fd.get("html_ok"))
         fd["once_ok"] = True
+        if sayfadan:
+            fd["html_ok"] = True
+        tarihler = [tarih_duzelt(tarih_coz(o.get("tarih")), simdi) for o in ham]
+        en_yeni = max((d for d in tarihler if d), default=None)
+        if en_yeni:
+            fd["son_haber"] = int(en_yeni.timestamp())
         taban = fd.get("url") or (f"https://{k['site']}/" if k.get("site") else "")
         for o in ham:
             try:
@@ -733,7 +892,9 @@ def calistir(kaynak_yolu, durum_yolu, cikti_dizini, simdi=None, google_bekle=Tru
 
     # 4) Eskileri at
     sinir = simdi_s - SAKLA_SAAT * 3600
-    for oid in [i for i, v in durum_og.items() if (v.get("z") or v.get("g", 0)) < sinir]:
+    # Tarihsiz öğeler (ana sayfa bağlantıları) sayfada durdukça silinmez; yoksa 3 gün sonra
+    # aynı bağlantı yeniden "yeni haber" gibi görünürdü.
+    for oid in [i for i, v in durum_og.items() if max(v.get("z") or v.get("g", 0), v.get("s", 0)) < sinir]:
         del durum_og[oid]
     gecerli = {k["sid"] for k in kaynaklar}
     durum["kaynaklar"] = durum_k = {sid: v for sid, v in durum_k.items() if sid in gecerli}
@@ -763,9 +924,13 @@ def oge_isle(o, k, taban, ilk_kez, durum_og, simdi, simdi_s):
             "t": baslik[:300], "u": link, "k": k["sid"], "z": dt.timestamp() if dt else None,
             "g": int(gorulme), "d": ozet, "gk": gk[:60],
         }
+        if dt is None:
+            durum_og[oid]["s"] = int(simdi_s)
     else:
         if kayit.get("z") is None and dt:
             kayit["z"] = dt.timestamp()
+        if kayit.get("z") is None:
+            kayit["s"] = int(simdi_s)  # son görülme: tarihsiz öğe hâlâ yayında
         kayit["t"] = baslik[:300]
 
 
@@ -825,12 +990,16 @@ def _cikti_yaz(kaynaklar, durum, durum_og, durum_k, cikti_dizini, simdi_s):
     rapor = []
     for k in kaynaklar:
         fd = durum_k[k["sid"]]
+        hata = fd.get("hata", "")
+        if not hata and k["tip"] == "site" and fd.get("yontem") == "google" and fd.get("kesif_hata"):
+            hata = "siteden okunamadı: " + fd["kesif_hata"]
         rapor.append({
             "k": k["sid"], "s": k["ad"], "y": k["tur"],
             "m": fd.get("yontem") or ("google" if k["tip"] == "google" else "?"),
             "ok": int(fd["son_ok"]) if fd.get("son_ok") else None,
-            "e": fd.get("hata", "")[:90], "n": sayim.get(k["sid"], 0),
+            "e": hata[:110], "n": sayim.get(k["sid"], 0),
             "f": fd.get("url") or "",
+            "sh": fd.get("son_haber"),  # kaynaktaki en yeni haberin zamanı (tarihliyse)
         })
 
     cikti = Path(cikti_dizini)
