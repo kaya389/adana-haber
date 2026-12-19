@@ -33,7 +33,7 @@ Bundan sonra kendiliğinden yarım saatte bir güncellenir; bir şey yapman gere
 - Durum satırındaki seçimle tek kaynağa ya da kaynak türüne (yerel, ilçe, ulusal) daralt.
 - **+3 kaynak**: aynı haberi veren diğer siteler.
 - Çift tik simgesi: görünenlerin hepsini okundu say ve listeden kaldır (alttan **Geri al**).
-- Sayfanın en altında **Kaynak durumu**: hangi siteden kaç haber geldiği, hangisinin RSS ile, hangisinin Google üzerinden geldiği, hangisinin şu an alınamadığı.
+- Sayfanın en altında **Kaynak durumu**: hangi siteden kaç haber geldiği, hangisinin RSS, sitemap, ana sayfa ya da Google üzerinden geldiği, hangisinin şu an alınamadığı ve nedeni.
 
 ## Kaynak ekle / çıkar
 
@@ -48,7 +48,9 @@ GitHub'da `kaynaklar.json` dosyasını aç → kalem simgesi → düzenle → **
 ## Sınırlar
 
 - **Instagram, X ve Facebook hesapları yok.** Bu platformlar giriş yapmadan içerik okutmuyor, ücretsiz ve kalıcı bir yolu yok. O hesapları kendi uygulamalarında bildirim açarak takip et. (@adana.haberleri'nin sitesi adanahaberleri.net zaten listede.)
-- RSS'i bulunamayan siteler Google Haberler üzerinden gelir; o zaman yalnızca Google'ın taradığı haberler görünür. Kaynak durumunda sarı noktayla işaretlidir.
+- RSS'i bulunamayan sitelerin haberleri ana sayfadaki bağlantılardan okunur (kaynak durumunda "ana sayfa"). Bu haberlerin saati, yayın saati değil toplayıcının onları ilk gördüğü saattir.
+- Site hiç açılmıyorsa (bazı yerel siteler yurt dışı sunuculara kapalı ya da çok yavaş) haberler Google Haberler üzerinden gelir; o zaman yalnızca Google'ın taradığı haberler görünür. Kaynak durumunda sarı noktayla ve "siteden okunamadı: …" notuyla işaretlidir.
+- Bugün haber gelmeyen kaynakta "sitedeki son haber X gün önce" yazıyorsa sorun bizde değil: site o süredir haber girmemiş.
 - GitHub zamanlanmış işleri yoğunlukta birkaç dakika, bazen daha fazla geciktirebilir.
 - Sayfa herkese açık bir adreste durur (arama motorlarına kapalı); içinde yalnızca haber başlıkları, kısa özetler ve bağlantılar var.
 
