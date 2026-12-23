@@ -6,6 +6,7 @@ Adana haber toplayıcı.
 kaynaklar.json'daki yerel siteleri tarar (RSS / Atom / Google haber sitemap'ini
 kendisi bulur), bulamadıklarını ve ulusal medyayı Google Haberler RSS'inden
 çeker, tekrar eden haberleri birleştirir ve son 24 saati news.json'a yazar.
+Kapatıldıkça adres değiştiren kaynakların (soL Haber) yeni adresini de bulur.
 
     python3 scripts/topla.py --kaynaklar kaynaklar.json --durum state.json --cikti site
 
@@ -54,6 +55,9 @@ YAYGIN_YOLLAR = [
     "/rss.php", "/feed.xml", "/atom.xml", "/rss/manset", "/rss/sondakika.xml",
 ]
 MAKS_KESIF_ISTEK = 24
+LISTE_EN_COK = 10          # tarihli haber listesinden en çok bu kadar sayfa geriye git
+PAYLASIM_GUN = 14          # adres takibinde bundan eski paylaşımlara bakma
+ADRES_DONUS_SAAT = 12      # bırakılmış eski adrese, yenisi en az bu kadar süredir açılmıyorsa dön
 
 
 # ----------------------------------------------------------------- HTTP
@@ -371,6 +375,9 @@ def temiz_metin(s, uzunluk=None):
     return s
 
 
+IMZA_RX = re.compile(r"^(?:Haber Merkezi|Dış Haberler)\s+(?=\S)")   # özetin başına yapışan imza
+
+
 def link_normal(link, taban=""):
     link = html.unescape((link or "").strip())
     if not link:
@@ -555,20 +562,21 @@ def _taze_sayisi(ogeler, simdi):
     return n
 
 
-def kesfet(site, simdi):
-    """Sitenin en iyi beslemesini bulur: (url, tur, ogeler) ya da Hata."""
-    ana = None
-    for kok in (f"https://{site}/", f"https://www.{site}/", f"http://{site}/"):
+def ana_sayfa(site):
+    """(yönlendirmelerden sonraki adres, html) ya da Hata."""
+    son_hata = None
+    for kok in (f"https://{site}/", f"https://www.{site.removeprefix('www.')}/", f"http://{site}/"):
         try:
             son_url, ctype, veri = getir(kok)
-            ana = (son_url, coz(veri, ctype))
-            break
+            return son_url, coz(veri, ctype)
         except Hata as e:
             son_hata = e
-            continue
-    if ana is None:
-        raise Hata(f"site açılmadı ({son_hata})")
-    taban_url, ana_html = ana
+    raise Hata(f"site açılmadı ({son_hata})")
+
+
+def kesfet(site, simdi):
+    """Sitenin en iyi beslemesini bulur: (url, tur, ogeler) ya da Hata."""
+    taban_url, ana_html = ana_sayfa(site)
     p = urllib.parse.urlsplit(taban_url)
     koken = f"{p.scheme}://{p.netloc}"
     adaylar = _html_beslemeleri(ana_html, taban_url)
@@ -623,8 +631,10 @@ def kaynaklari_oku(yol):
     liste = []
     for s in k.get("siteler", []):
         if not s.get("kapali"):
-            liste.append({"sid": "s:" + s["site"], "ad": s["ad"], "tur": s.get("tur", "yerel"),
-                          "tip": "site", "site": s["site"], "rss": s.get("rss")})
+            site = re.sub(r"^https?://", "", s["site"].strip()).strip("/")   # adres çubuğundan yapıştırılmış olabilir
+            liste.append({"sid": "s:" + s.get("kimlik", site), "ad": s["ad"], "tur": s.get("tur", "yerel"),
+                          "tip": "site", "site": site, "rss": s.get("rss"),
+                          "liste": s.get("liste"), "takip": s.get("takip")})
     for s in k.get("ulusal", []):
         if not s.get("kapali"):
             liste.append({"sid": "u:" + s["site"], "ad": s["ad"], "tur": "ulusal", "tip": "google",
@@ -656,6 +666,8 @@ def _kayitliyi_oku(url, tur, simdi):
 
 def site_calistir(k, fd, simdi):
     """Doğrudan site/RSS kaynağı. fd: bu kaynağın durum kaydı (yerinde güncellenir)."""
+    if k.get("takip"):
+        return takipli_calistir(k, fd, simdi)
     simdi_s = simdi.timestamp()
     zorunlu = k.get("rss")
     ogeler = None
@@ -717,6 +729,320 @@ def site_calistir(k, fd, simdi):
         # Google yedeği bu hatayı silmesin: neden doğrudan okunamadığı kaynak listesinde görünsün
         fd.update(url=None, tur=None, hata=str(e), kesif_hata=str(e), yontem="google")
         return None
+
+
+# ----------------------------------------------------------------- adres takibi
+#
+# Erişime kapatılınca yeni adrese taşınabilen kaynaklar için (kaynaklar.json'da "takip" olanlar, ör. soL Haber).
+# Bu script yurt dışındaki bir GitHub sunucusunda çalışır, Türkiye'deki engeli göremez. Yeni adresi şuradan öğrenir:
+#   - site eski adresinden yenisine yönlendiriyorsa oradan,
+#   - resmi Telegram kanalı ve Bluesky hesabının son paylaşımlarındaki haber bağlantılarından.
+# Bulunan adres ancak aynı yayın olduğu doğrulanınca kullanılır: boşa düşen adları başkaları kapabiliyor.
+# Adres değişince eski haberlerin bağlantıları da yeni adrese çevrilir, okundu işaretleri korunur.
+
+SOSYAL = ("t.me", "telegram.org", "telegram.me", "bsky.app", "x.com", "twitter.com", "facebook.com", "fb.com",
+          "instagram.com", "threads.net", "threads.com", "youtube.com", "youtu.be", "whatsapp.com", "wa.me",
+          "tiktok.com", "linkedin.com", "google.com", "spotify.com")
+ROBOT_RX = re.compile(r"HTTP (401|403|429|503)")   # site ayakta ama bizi robot sanıp geri çeviriyor
+LISTE_DISLA_RX = re.compile(r"/(category|categories|kategori|etiket|tag|tags|konu|author|authors|page|sayfa|"
+                            r"arama|search|kullanici|uyelik|giris|kayit|login|rss|feed)(/|$)", re.I)
+
+
+def _haber_baglantisi_mi(url):
+    """Tarihli listedeki ya da paylaşımdaki bağlantı bir habere mi gidiyor?"""
+    alan, yol = _alan(url), urllib.parse.unquote(urllib.parse.urlsplit(url).path)
+    if not alan or any(alan == s or alan.endswith("." + s) for s in SOSYAL):
+        return False
+    parcalar = [p for p in yol.split("/") if p]
+    if len(parcalar) < 2 or DOSYA_RX.search(yol) or LISTE_DISLA_RX.search(yol):
+        return False
+    return bool(re.search(r"\d{4,}$", parcalar[-1])) or parcalar[-1].count("-") >= 2
+
+
+def _telegram_baglantilari(kanal):
+    """Kanalın herkese açık önizlemesinden [(zaman, bağlantı)]."""
+    _, ctype, veri = getir(f"https://t.me/s/{kanal}")
+    cikti = []
+    for ileti in coz(veri, ctype).split("tgme_widget_message_wrap")[1:]:
+        z = re.search(r"<time[^>]*\bdatetime=[\"']([^\"']+)", ileti)
+        zaman = tarih_coz(z.group(1)) if z else None
+        if zaman:
+            cikti += [(zaman, html.unescape(u)) for u in re.findall(r"href=[\"'](https?://[^\"']+)", ileti)]
+    return cikti
+
+
+def _uriler(d):
+    if isinstance(d, dict):
+        for a, v in d.items():
+            if a == "uri" and isinstance(v, str) and v.startswith("http"):
+                yield v
+            else:
+                yield from _uriler(v)
+    elif isinstance(d, list):
+        for v in d:
+            yield from _uriler(v)
+
+
+def _bluesky_baglantilari(hesap):
+    """Hesabın kendi gönderilerinden [(zaman, bağlantı)] (Bluesky'ın giriş istemeyen API'si)."""
+    yol = "/xrpc/app.bsky.feed.getAuthorFeed?limit=30&filter=posts_no_replies&actor=" + urllib.parse.quote(hesap)
+    try:
+        _, ctype, veri = getir("https://public.api.bsky.app" + yol)
+    except Hata:
+        _, ctype, veri = getir("https://api.bsky.app" + yol)
+    try:
+        akis = json.loads(coz(veri, ctype)).get("feed") or []
+    except (ValueError, AttributeError):
+        raise Hata("yanıt okunamadı") from None
+    cikti = []
+    for g in akis:
+        kayit = (g.get("post") or {}).get("record") or {}
+        zaman = tarih_coz(kayit.get("createdAt"))
+        if zaman and not g.get("reason"):   # reason: başkasının gönderisini yeniden paylaşmış
+            cikti += [(zaman, u) for u in _uriler(kayit)]
+    return cikti
+
+
+KANALLAR = {"telegram": ("Telegram", _telegram_baglantilari), "bluesky": ("Bluesky", _bluesky_baglantilari)}
+
+
+def paylasimlari_oku(takip, fd, simdi):
+    """Resmi hesaplardaki haber bağlantıları, en yenisi önce: [(zaman, alan adı, kanal adı)]."""
+    cikti, sorun, okunan = [], [], 0
+    for anahtar, (ad, oku) in KANALLAR.items():
+        if not takip.get(anahtar):
+            continue
+        try:
+            bulunan = [(z, _alan(u), ad) for z, u in oku(takip[anahtar].strip("/ ").split("/")[-1].lstrip("@"))
+                       if simdi - z < timedelta(days=PAYLASIM_GUN) and _haber_baglantisi_mi(u)]
+            okunan += bool(bulunan)
+            cikti += bulunan
+            if not bulunan:
+                sorun.append(f"{ad}: yeni paylaşım yok")
+        except Hata as e:
+            sorun.append(f"{ad}: {e}")
+    fd["takip_hata"] = "" if okunan else "; ".join(sorun)   # en az bir kanal okunuyorsa sorun yok
+    return sorted(cikti, key=lambda x: x[0], reverse=True)
+
+
+def yayin_izi(son_url, sayfa, k):
+    """Ana sayfa bu yayına ne kadar benziyor: (adı tutuyor mu, haber bağlantısı sayısı, bizde de olan haber sayısı)."""
+    adlar = re.findall(r"<title[^>]*>(.*?)</title>", sayfa, re.S | re.I)[:1]
+    for etiket in re.findall(r"<meta\b[^>]*>", sayfa, re.I):
+        if "og:site_name" in etiket.lower():
+            adlar += re.findall(r"content=[\"']([^\"']+)", etiket, re.I)
+    ad_tutuyor = tr_kucuk(k["takip"].get("isim") or k["ad"]) in tr_kucuk(temiz_metin(" ".join(adlar)))
+    baglar = {link_normal(h, son_url) for h in re.findall(r"href\s*=\s*[\"']([^\"'#]+)", sayfa, re.I)}
+    yollar = {urllib.parse.urlsplit(b).path.rstrip("/") for b in baglar if b and _alan(b) == _alan(son_url)
+              and _haber_baglantisi_mi(b)}
+    return ad_tutuyor, len(yollar), len(yollar & k["bilinen"])
+
+
+def ayni_yayin(alan, k, kanit):
+    """alan gerçekten bu yayının adresi mi? Yönlendirmelerden sonraki kök adresi döndürür, değilse Hata.
+    kanit: resmi hesapların bu adresi kaç kez paylaştığı."""
+    try:
+        son_url, sayfa = ana_sayfa(alan)
+    except Hata as e:
+        if ROBOT_RX.search(str(e)) and kanit >= 3:
+            return f"https://{alan}"     # içine bakamıyoruz ama resmi hesap ısrarla bu adresi veriyor
+        raise
+    ad_tutuyor, haber, ortak = yayin_izi(son_url, sayfa, k)
+    if ortak >= 3 or (ad_tutuyor and haber >= HTML_EN_AZ and (ortak or kanit >= 2 or len(k["bilinen"]) < 10)):
+        p = urllib.parse.urlsplit(son_url)
+        return f"{p.scheme}://{p.netloc.lower()}"
+    raise Hata(f"{_alan(son_url)} başka bir site")
+
+
+def _adrese_gec(fd, kok, simdi_s, nasil):
+    onceki = fd.get("kok")
+    if onceki:
+        eski = [a for a in fd.get("eski", []) if a not in (_alan(kok), _alan(onceki))] + [_alan(onceki)]
+        fd.update(eski=[a for a in eski if a != _alan(kok)][-10:], onceki=_alan(onceki), adres_t=int(simdi_s),
+                  adres_nasil=nasil)
+        print(f"  adres değişti: {_alan(onceki)} -> {_alan(kok)} ({nasil})", file=sys.stderr)
+    fd.update(kok=kok, url=None, tur=None, hata_say=0, kesif_at=0, yabanci=False)
+    fd.pop("kapali_t", None)
+
+
+def adres_guncelle(k, fd, simdi):
+    """Kaynağın şu anki adresini fd["kok"]'a, bıraktığı alan adlarını fd["eski"]'ye yazar."""
+    simdi_s = simdi.timestamp()
+    if fd.get("ayar") != k["site"]:      # ilk tur ya da kaynaklar.json'daki adres elle değiştirilmiş
+        if _alan(fd.get("kok") or "") != _alan("//" + k["site"]):
+            _adrese_gec(fd, f"https://{k['site']}", simdi_s, "elle değiştirildi")
+        fd["ayar"] = k["site"]
+    simdiki, birakilan = _alan(fd["kok"]), set(fd.get("eski", []))
+    adaylar, acik, yabanci = [], True, False   # adaylar: [(alan adı, nasıl bulundu)]
+    try:
+        son_url, sayfa = ana_sayfa(simdiki)
+        if _alan(son_url) != simdiki:
+            adaylar.append((_alan(son_url), "site yönlendirdi"))
+        ad_tutuyor, _, ortak = yayin_izi(son_url, sayfa, k)
+        if k["bilinen"] and not ad_tutuyor and not ortak:
+            acik, yabanci = False, True  # alan adı artık başkasının elinde
+        elif not adaylar:
+            for etiket in re.findall(r"<link\b[^>]*>", sayfa, re.I):
+                m = re.search(r"href=[\"'](https?://[^\"']+)", etiket, re.I)
+                if m and re.search(r"rel=[\"']?canonical", etiket, re.I) and _alan(m.group(1)) != simdiki:
+                    adaylar.append((_alan(m.group(1)), "site bildirdi"))
+    except Hata as e:
+        acik = bool(ROBOT_RX.search(str(e)))
+    fd["yabanci"] = yabanci
+    if acik:
+        fd.pop("kapali_t", None)
+    else:
+        fd.setdefault("kapali_t", int(simdi_s))
+    uzun_kapali = not acik and simdi_s - fd["kapali_t"] >= ADRES_DONUS_SAAT * 3600
+
+    # Resmi hesaplar: son adres değişikliğinden sonraki paylaşımlar hangi adrese bağlanıyor?
+    paylasim = [x for x in paylasimlari_oku(k["takip"], fd, simdi) if x[0].timestamp() > fd.get("adres_t", 0)]
+    kanit = {}
+    for _, alan, _ in paylasim:
+        kanit[alan] = kanit.get(alan, 0) + 1
+    for _, alan, kanal in paylasim:
+        if alan == simdiki:
+            break                        # en yeni paylaşımlar zaten bu adresi kullanıyor
+        adaylar.append((alan, f"{kanal}'dan bulundu"))
+    if not acik:
+        adaylar += [(a, "eski adresten bulundu") for a in [*reversed(fd.get("eski", [])), *k["takip"].get("eski", [])]]
+
+    denenen = set()
+    for alan, nasil in adaylar:
+        if alan in denenen or len(denenen) >= 5:
+            continue
+        denenen.add(alan)
+        try:
+            kok = ayni_yayin(alan, k, kanit.get(alan, 0))
+        except Hata as e:
+            print(f"  {k['ad']}: {alan} kullanılmadı ({e})", file=sys.stderr)
+            continue
+        yeni = _alan(kok)
+        if yeni == simdiki:
+            break
+        # Bırakılmış adres bizim sunucudan açılsa da Türkiye'de kapalı olabilir. Ona ancak site kendisi
+        # yönlendirirse, resmi hesaplar yeniden onu paylaşmaya başlarsa ya da şimdiki uzun süredir kapalıysa dön.
+        if yeni in birakilan and nasil != "site yönlendirdi" and kanit.get(alan, 0) < 3 and not uzun_kapali:
+            continue
+        _adrese_gec(fd, kok, simdi_s, nasil)
+        break
+
+
+def adres_cevir(link, k):
+    """Takipli kaynağın eski adresli bağlantısını şu anki adresine çevirir."""
+    if k.get("kok") and _alan(link) in k["eski_adlar"]:
+        p, y = urllib.parse.urlsplit(link), urllib.parse.urlsplit(k["kok"])
+        return urllib.parse.urlunsplit((y.scheme, y.netloc, p.path, p.query, ""))
+    return link
+
+
+def oge_kimligi(link, k):
+    """Haberin kalıcı kimliği. Takipli kaynakta alan adından bağımsızdır: adres değişince haber "yeni" sayılmaz."""
+    if k.get("kok") and _alan(link) in k["eski_adlar"] | {_alan(k["kok"])}:
+        p = urllib.parse.urlsplit(link)
+        return kimlik(urllib.parse.urlunsplit(("https", k["sid"].replace(":", "-"), p.path, p.query, "")))
+    return kimlik(link)
+
+
+LISTE_TARIH_RX = re.compile(
+    r"\b\d{1,2}\s+(?:Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık)\s+20\d\d\s*,?\s*\d{1,2}:\d\d"
+    r"|\b\d{1,2}[./]\d{1,2}[./]20\d\d\s*,?\s*\d{1,2}:\d\d", re.I)
+
+
+def tarihli_liste(metin, taban):
+    """"Tüm haberler" gibi bir sayfadan, yanında tarihi yazan haberler. Tarihi bulunamayan bağlantı atlanır."""
+    ogeler, goruldu = [], set()
+    metin = re.sub(r"<(script|style)\b.*?</\1\s*>", " ", metin, flags=re.S | re.I)
+    baglar = [m for m in re.finditer(r"<a\b([^>]*)>(.*?)</a\s*>", metin, re.S | re.I)]
+    for i, m in enumerate(baglar):
+        hm = re.search(r"href\s*=\s*[\"']([^\"'#]+)", m.group(1), re.I)
+        url = link_normal(hm.group(1), taban) if hm else ""
+        if not url or not _ayni_site(url, taban) or not _haber_baglantisi_mi(url) or url in goruldu:
+            continue
+        # Bağlantının içindeki metin parçaları. soL'da her şey bağlantının içinde: "Başlık", "İmza - 23 Aralık 2026, 10:28"
+        parcalar = [p for p in (temiz_metin(x) for x in re.split(r"<[^>]+>", m.group(2))) if re.search(r"\w", p)]
+        n = next((j for j, p in enumerate(parcalar) if LISTE_TARIH_RX.search(p)), None)
+        if n is not None:
+            tarih = LISTE_TARIH_RX.search(parcalar[n]).group(0)
+            imza = parcalar[n].split(tarih)[0].strip(" -–|,")
+            baslik = parcalar[:n]
+            if not baslik:               # hepsi tek parça
+                baslik = [imza]
+            elif not imza and len(baslik) > 1 and len(baslik[-1]) < 40:
+                baslik.pop()             # imza ayrı bir parça
+        else:                            # tarih bağlantının hemen arkasında olabilir
+            son = baglar[i + 1].start() if i + 1 < len(baglar) else m.end() + 600
+            t = LISTE_TARIH_RX.search(temiz_metin(metin[m.end():min(son, m.end() + 600)]))
+            tarih, baslik = (t.group(0) if t else ""), parcalar
+        baslik = re.sub(r"\s+(Haber Merkezi|Dış Haberler)$", "", " ".join(baslik))
+        if not tarih or not baslik:
+            continue
+        goruldu.add(url)
+        ogeler.append({"baslik": baslik, "link": url, "tarih": tarih, "ozet": ""})
+    return ogeler
+
+
+def liste_oku(kok, kalip, sinir, simdi):
+    """Tarihli haber listesini (ör. /tum-haberler?page={n}) sinir zamanına kadar geriye doğru okur."""
+    toplam, goruldu = [], set()
+    for n in range(1, LISTE_EN_COK + 1):
+        adres = kok + (kalip.split("?")[0] if n == 1 else kalip.replace("{n}", str(n)))
+        try:
+            son_url, ctype, veri = getir(adres)
+        except Hata:
+            break
+        sayfa = [o for o in tarihli_liste(coz(veri, ctype), son_url) if o["link"] not in goruldu]
+        goruldu.update(o["link"] for o in sayfa)
+        toplam += sayfa
+        zamanlar = [t.timestamp() for t in (tarih_coz(o["tarih"]) for o in sayfa) if t]
+        if not zamanlar or min(zamanlar) <= sinir:
+            break
+    return toplam
+
+
+def takipli_calistir(k, fd, simdi):
+    """Adresi değişebilen kaynak: önce şu anki adresi bul, sonra oradan RSS'i ve gerekiyorsa haber listesini oku."""
+    simdi_s = simdi.timestamp()
+    try:
+        adres_guncelle(k, fd, simdi)
+    except Exception as e:   # adres takibi bozulsa da bilinen adresten okumaya devam et
+        fd["takip_hata"] = f"beklenmedik: {e!s:.60}"
+        print(f"  {k['ad']}: adres takibi çalışmadı ({e!s:.80})", file=sys.stderr)
+    kok = fd.setdefault("kok", f"https://{k['site']}")
+    k["kok"] = kok
+    k["eski_adlar"] = {_alan("//" + a) for a in [k["site"], *fd.get("eski", []), *k["takip"].get("eski", [])]} - {_alan(kok)}
+    if fd.get("yabanci"):
+        fd["hata"] = fd["kesif_hata"] = f"{_alan(kok)} artık başka bir site, yeni adresi aranıyor"
+        return None
+    ogeler, rss_hata = [], ""
+    if k.get("rss"):
+        try:
+            rss = urllib.parse.urljoin(kok + "/", k["rss"])
+            tur, ogeler = _kayitliyi_oku(rss, "besleme", simdi)
+            fd.update(url=rss, tur=tur, yontem=tur)
+        except Hata as e:
+            rss_hata = f"RSS: {e}"
+    if k.get("liste"):
+        # RSS yalnızca son 10 haberi veriyor. İlk turda ya da GitHub turları geciktiğinde arada kalan
+        # haberleri, tarihli listeden son bilinen habere kadar tamamla.
+        sinir = max(fd.get("son_haber") or 0, simdi_s - PENCERE_SAAT * 3600)
+        zamanlar = [t.timestamp() for t in (tarih_duzelt(tarih_coz(o["tarih"]), simdi) for o in ogeler) if t]
+        if not zamanlar or min(zamanlar) > sinir:
+            var = {urllib.parse.urlsplit(link_normal(o["link"], kok)).path for o in ogeler}
+            eklenen = [o for o in liste_oku(kok, k["liste"], sinir, simdi)
+                       if urllib.parse.urlsplit(o["link"]).path not in var]
+            if eklenen and not ogeler:
+                fd.update(url=kok + k["liste"].split("?")[0], tur="liste", yontem="liste")
+            ogeler = ogeler + eklenen
+    if ogeler:
+        fd.update(hata_say=0, hata="", kesif_hata="", son_ok=simdi_s)
+        return ogeler
+    # RSS de liste de okunamadı: diğer siteler gibi besleme ara; o da olmazsa Google yedeği devreye girer
+    ogeler = site_calistir(dict(k, site=_alan(kok), rss=None, takip=None), fd, simdi)
+    if not ogeler:
+        fd["kesif_hata"] = (f"{_alan(kok)} açılmıyor, yeni adresi aranıyor" if fd.get("kapali_t")
+                            else fd.get("kesif_hata") or rss_hata)
+    return ogeler
 
 
 def google_calistir(sorgu):
@@ -824,6 +1150,10 @@ def calistir(kaynak_yolu, durum_yolu, cikti_dizini, simdi=None, google_bekle=Tru
 
     # 1) Doğrudan siteler, paralel
     dogrudan = [k for k in kaynaklar if k["tip"] in ("site", "rss")]
+    for k in dogrudan:
+        if k.get("takip"):   # adres değişirse yeni sitenin aynı yayın olduğunu bu haberlerden anlarız
+            k["bilinen"] = {urllib.parse.urlsplit(v["u"]).path.rstrip("/") for v in durum_og.values()
+                            if v["k"] == k["sid"] and "news.google.com" not in v["u"]}
     with ThreadPoolExecutor(max_workers=12) as havuz:
         isler = {k["sid"]: havuz.submit(site_calistir, k, durum_k[k["sid"]], simdi) for k in dogrudan}
         for sid, is_ in isler.items():
@@ -841,7 +1171,7 @@ def calistir(kaynak_yolu, durum_yolu, cikti_dizini, simdi=None, google_bekle=Tru
         if k["tip"] == "google":
             google_isleri.append((k, k["sorgu"]))
         elif k["tip"] == "site" and k["sid"] not in gelen:
-            google_isleri.append((k, f"site:{k['site']}"))
+            google_isleri.append((k, f"site:{_alan(k['kok']) if k.get('kok') else k['site']}"))
     google_durdu, istek_yapildi = False, False
     for k, sorgu in google_isleri:
         fd = durum_k[k["sid"]]
@@ -883,12 +1213,18 @@ def calistir(kaynak_yolu, durum_yolu, cikti_dizini, simdi=None, google_bekle=Tru
         en_yeni = max((d for d in tarihler if d), default=None)
         if en_yeni:
             fd["son_haber"] = int(en_yeni.timestamp())
-        taban = fd.get("url") or (f"https://{k['site']}/" if k.get("site") else "")
+        taban = fd.get("url") or k.get("kok") or (f"https://{k['site']}/" if k.get("site") else "")
         for o in ham:
             try:
                 oge_isle(o, k, taban, ilk_kez, durum_og, simdi, simdi_s)
             except Exception as e:  # bozuk tek bir öğe kaynağın geri kalanını düşürmesin
                 print(f"  atlandı ({k['ad']}): {e!s:.80}", file=sys.stderr)
+
+    # Adresi değişen kaynağın önceki haberleri de artık açılan adrese gitsin
+    takipli = {k["sid"]: k for k in kaynaklar if k.get("kok")}
+    for v in durum_og.values():
+        if v["k"] in takipli:
+            v["u"] = adres_cevir(v["u"], takipli[v["k"]])
 
     # 4) Eskileri at
     sinir = simdi_s - SAKLA_SAAT * 3600
@@ -911,13 +1247,14 @@ def oge_isle(o, k, taban, ilk_kez, durum_og, simdi, simdi_s):
     gk = temiz_metin(o.get("gkaynak", ""))
     if gk and baslik.endswith(" - " + gk):
         baslik = baslik[: -len(gk) - 3].strip()
-    oid = kimlik(link)
+    oid = oge_kimligi(link, k)
+    link = adres_cevir(link, k)
     dt = tarih_duzelt(tarih_coz(o.get("tarih")), simdi)
     kayit = durum_og.get(oid)
     if kayit is None:
         # tarihsiz öğeler ilk turda "eski" sayılır ki ilk açılışta yığılmasın
         gorulme = simdi_s - (PENCERE_SAAT + 1) * 3600 if (ilk_kez and dt is None) else simdi_s
-        ozet = "" if k["tip"] == "google" else temiz_metin(o.get("ozet"), 220)
+        ozet = "" if k["tip"] == "google" else temiz_metin(IMZA_RX.sub("", temiz_metin(o.get("ozet"))), 220)
         if ozet and tr_kucuk(ozet).startswith(tr_kucuk(baslik)[:40]):
             ozet = ""
         durum_og[oid] = {
@@ -1001,6 +1338,9 @@ def _cikti_yaz(kaynaklar, durum, durum_og, durum_k, cikti_dizini, simdi_s):
             "f": fd.get("url") or "",
             "sh": fd.get("son_haber"),  # kaynaktaki en yeni haberin zamanı (tarihliyse)
         })
+        if k.get("kok"):   # adresi takip edilen kaynak: şu anki adres, varsa önceki adres ve nasıl bulunduğu
+            rapor[-1]["adr"] = {"a": _alan(k["kok"]), "e": fd.get("onceki", ""), "t": fd.get("adres_t"),
+                                "n": fd.get("adres_nasil", ""), "h": fd.get("takip_hata", "")[:110]}
 
     cikti = Path(cikti_dizini)
     cikti.mkdir(parents=True, exist_ok=True)
