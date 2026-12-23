@@ -3,6 +3,7 @@
 Telefonda tek listede, yarım saatte bir kendiliğinden güncellenen Adana haber akışı:
 
 - 32 yerel ve ilçe sitesi (RSS ya da haber sitemap'i otomatik bulunur),
+- soL Haber: Adana'yla ilgili olsun olmasın bütün haberleri "Yerel siteler" altında,
 - 18 ulusal kaynağın Adana haberleri (DHA, AA, İHA, Hürriyet, Sabah, Sözcü…),
 - 10 konu araması: elektrik ve su kesintileri, Büyükşehir, Valilik, ilçe belediyeleri, ilçeler, Adana Demirspor/Adanaspor, Çukurova Üniversitesi.
 
@@ -44,6 +45,20 @@ GitHub'da `kaynaklar.json` dosyasını aç → kalem simgesi → düzenle → **
 - Bir kaynağı kapatmak için satıra `"kapali": true` ekle.
 - Yeni konu takibi: `"aramalar"` listesine `{"ad": "Metro", "sorgu": "Adana metro"}` gibi bir satır ekle (Google Haberler araması).
 - Herhangi bir RSS (ör. bir YouTube kanalının beslemesi): `"rss"` listesine `{"ad": "...", "url": "https://..."}`.
+
+## Adresi değişen site: soL Haber
+
+soL Haber'in hesapları sık sık erişime kapatılıyor; site de kapatılıp yeni bir adrese taşınırsa bir şey yapman gerekmez. Toplayıcı her turda:
+
+1. Sitenin kendisi yeni bir adrese yönlendiriyor mu bakar.
+2. Resmi Telegram kanalı (`t.me/solhaber`) ve Bluesky hesabındaki son haber bağlantılarının hangi adrese gittiğine bakar.
+3. Yeni adres gerçekten soL'unsa (adı ve haberleri tutuyorsa) oraya geçer. Listedeki eski haberlerin bağlantıları da yeni adrese döner, okuduğun haberler yeniden çıkmaz.
+
+Hangi adresin kullanıldığı, değiştiyse ne zaman ve nasıl bulunduğu **Kaynak durumu**'nda soL Haber'in altında yazar.
+
+Bulamazsa elle ekle: `kaynaklar.json`'daki soL Haber satırında `"site": "haber.sol.org.tr"` yerine yeni adresi yaz → **Commit changes**. Telegram ya da Bluesky hesabı değişirse aynı satırdaki `"telegram"` ve `"bluesky"` adlarını güncelle.
+
+Aynı takibi başka bir siteye de kurabilirsin: satırına `"takip": {"isim": "Sitenin başlığında geçen ad", "telegram": "kanaladi"}` ekle.
 
 ## Sınırlar
 
