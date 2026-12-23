@@ -1,5 +1,5 @@
 {
-  "_aciklama": "Kaynak listesi. 'siteler' doğrudan taranır (RSS/sitemap otomatik bulunur, bulunamazsa Google Haberler yedeği kullanılır). 'ulusal' ve 'aramalar' Google Haberler RSS üzerinden gelir. Bir sitenin RSS adresini biliyorsan \"rss\": \"https://...\" ekle. Kaynağı kapatmak için \"kapali\": true yaz.",
+  "_aciklama": "Kaynak listesi. 'siteler' doğrudan taranır (RSS/sitemap otomatik bulunur, bulunamazsa Google Haberler yedeği kullanılır). 'ulusal' ve 'aramalar' Google Haberler RSS üzerinden gelir. Bir sitenin RSS adresini biliyorsan \"rss\": \"https://...\" ekle. Kaynağı kapatmak için \"kapali\": true yaz. \"takip\" olan kaynak (soL Haber) kapatılıp yeni adrese taşınırsa yeni adres resmi Telegram/Bluesky hesabından kendiliğinden bulunur; elle değiştirmek istersen o satırdaki \"site\" değerini yeni adresle değiştir.",
 
   "siteler": [
     {"ad": "Adana 5 Ocak", "site": "5ocakgazetesi.com", "tur": "yerel"},
@@ -26,6 +26,8 @@
     {"ad": "Küçüksaat", "site": "kucuksaat.com", "tur": "yerel"},
     {"ad": "Tam Adana Haber", "site": "tamadanahaber.com", "tur": "yerel"},
     {"ad": "Refleks", "site": "refleksgazetesi.com", "tur": "yerel"},
+    {"ad": "soL Haber", "site": "haber.sol.org.tr", "tur": "yerel", "kimlik": "sol", "rss": "/rss.xml", "liste": "/tum-haberler?page={n}",
+     "takip": {"isim": "soL Haber", "telegram": "solhaber", "bluesky": "solhaberportali.bsky.social", "eski": ["sol.org.tr"]}},
     {"ad": "Sportürk Adana", "site": "sporturkadana.com", "tur": "spor"},
     {"ad": "Yeni Ceyhan", "site": "yeniceyhan.com", "tur": "ilce"},
     {"ad": "Kozan Ekspres", "site": "kozanekspres.com", "tur": "ilce"},
