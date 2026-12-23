@@ -218,6 +218,13 @@ function kaynakSecimi(){
   if (sel.value !== f.kaynak) { f.kaynak = ''; sel.value = ''; }
 }
 
+// Adresi takip edilen kaynak (soL Haber): şu an hangi adresten okunuyor, ne zaman değişti
+function adresNotu(a){
+  const g = new Date(a.t * 1000);
+  return (a.t && a.e ? `adresi değişti: ${a.e} → ${a.a} (${iki(g.getDate())}.${iki(g.getMonth() + 1)}, ${a.n})` : `adresi: ${a.a}`)
+    + (a.h ? ` · yeni adres takibi çalışmıyor (${a.h})` : '');
+}
+
 function saglik(){
   const r = veri.kaynaklar;
   const calisan = r.filter(k => k.n > 0).length;
@@ -226,10 +233,11 @@ function saglik(){
   const tip = k => (!k.ok || (simdi() - k.ok > 6 * 3600)) ? 'x' : (k.m === 'google' && k.y !== 'ulusal' && !String(k.k).startsWith('a:') ? 'y' : '');
   $('#kl').innerHTML = r.slice().sort((a, b) => sira[tip(a)] - sira[tip(b)] || b.n - a.n).map(k => {
     const t = tip(k);
-    const yontem = k.m === 'besleme' ? 'RSS' : k.m === 'sitemap' ? 'sitemap' : k.m === 'html' ? 'ana sayfa' : 'Google';
+    const yontem = k.m === 'besleme' ? 'RSS' : k.m === 'sitemap' ? 'sitemap' : k.m === 'html' ? 'ana sayfa' : k.m === 'liste' ? 'haber listesi' : 'Google';
     let not = t === 'x' ? (k.e || 'henüz alınamadı') : (k.e ? k.e : '');
     // Bugün haber yoksa sitenin en son ne zaman haber girdiğini göster: site mi durmuş, bizde mi sorun var anlaşılsın
     if (!k.n && k.sh) not = (not ? not + ' · ' : '') + `sitedeki son haber ${sureMetni(simdi() - k.sh)} önce`;
+    if (k.adr) not = (not ? not + ' · ' : '') + adresNotu(k.adr);
     return `<li><i class="${t}"></i><span>${esc(k.s)}</span><span class="sag">${k.n} · ${yontem}</span>${not ? `<small>${esc(not)}</small>` : ''}</li>`;
   }).join('');
   $('#saglik').hidden = false;
