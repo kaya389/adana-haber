@@ -30,7 +30,7 @@ Bundan sonra kendiliğinden yarım saatte bir güncellenir; bir şey yapman gere
 
 - Turuncu nokta = okunmadı. Başlığa dokununca haber açılır ve okundu sayılır (soluklaşır, listede kalır).
 - Haberin sağındaki **✓**: okundu say ve listeden kaldır; o haber bir daha çıkmaz (yanlışlıkla bastıysan alttan **Geri al**). Bu bilgi o cihazın tarayıcısında tutulur, telefonla bilgisayar arasında paylaşılmaz.
-- Üstteki çipler: **Okunmamış**, **Yalnız Adana** (Adana dışı ajans haberlerini gizler), konular (Kesinti, Asayiş, Belediye, Ekonomi, Spor, Eğitim, Kültür).
+- Üstteki çipler: **Okunmamış**, **Yalnız Adana** (Adana dışı haberleri gizler; "Yerel siteler" seçiliyken soL Haber'in bütün haberleri yine gelir), konular (Kesinti, Asayiş, Belediye, Ekonomi, Spor, Eğitim, Kültür).
 - Durum satırındaki seçimle tek kaynağa ya da kaynak türüne (yerel, ilçe, ulusal) daralt.
 - **+3 kaynak**: aynı haberi veren diğer siteler.
 - Çift tik simgesi: görünenlerin hepsini okundu say ve listeden kaldır (alttan **Geri al**).
