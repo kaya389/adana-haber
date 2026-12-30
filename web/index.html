@@ -139,6 +139,8 @@ const KONU = [['kesinti','Kesinti, uyarı'],['asayis','Asayiş'],['belediye','Be
 const TUR = {yerel:'Yerel siteler', ilce:'İlçeler', ulusal:'Ulusal medya', genel:'Google Haberler aramaları', kesinti:'Kesinti aramaları', spor:'Spor'};
 const KOVA = [[1,'Son 1 saat'],[3,'1–3 saat önce'],[6,'3–6 saat önce'],[12,'6–12 saat önce'],[24,'12–24 saat önce'],[1e9,'Daha eski']];
 const PARCA = 80;
+// "Yalnız Adana" açıkken de bütün haberleri kalan kaynaklar ("Yerel siteler" ya da kaynağın kendisi seçiliyken)
+const HEPSI = ['s:sol'];
 
 let veri = null, bekleyen = null, kmap = {}, liste = [], ciz = 0, sonKova = -1, kovaSay = [], sonYukleme = 0;
 let okundu = LS.al('ah-okundu', {});
@@ -173,10 +175,11 @@ function gizliKaydet(){ LS.yaz('ah-gizli', gizli); }
 const kalanlar = () => veri.haberler.filter(h => !gizliMi(h));
 function filtreKaydet(){ const {q, ...kalan} = f; LS.yaz('ah-filtre', kalan); }
 
+const adanaMuaf = h => f.kaynak === 'tur:yerel' ? (h.kk || [h.k]).some(k => HEPSI.includes(k)) : HEPSI.includes(f.kaynak);
 function uygun(h, konuYok){
   if (gizliMi(h)) return false;
   if (f.okunmamis && okunduMu(h)) return false;
-  if (f.adana && !h.a) return false;
+  if (f.adana && !h.a && !adanaMuaf(h)) return false;
   if (!konuYok && f.konu && !h.g.includes(f.konu)) return false;
   if (f.kaynak) {
     const kk = h.kk || [h.k];
@@ -255,7 +258,18 @@ function ozetYaz(){
   if (!u.hidden) u.textContent = `Son güncelleme ${sureMetni(yas)} önce. GitHub Actions durmuş olabilir: depoda Actions sekmesine bak (kurulum notundaki "Sorun çıkarsa" bölümü).`;
 }
 
+// Adana dışı bir haber listeye yalnız soL sayesinde girdiyse kartta soL görünür, haberi önce veren site "+kaynak" altına iner
+function kartHaberi(h){
+  if (!f.adana || h.a || HEPSI.includes(h.k)) return h;
+  const adlar = HEPSI.map(k => (kmap[k] || {}).s);
+  const i = h.m.findIndex(m => adlar.includes(m[0]));
+  if (i < 0) return h;
+  const [s, u] = h.m[i];
+  return {...h, s, u, m: [[h.s, h.u, h.z], ...h.m.filter((_, j) => j !== i)]};
+}
+
 function kart(h, n){
+  h = kartHaberi(h);
   const ek = h.m.length ? `<button class="ek" data-n="${n}" aria-expanded="false">+${h.m.length} kaynak</button>` : '';
   const dg = h.m.length ? `<ul class="dg" hidden>${h.m.map(m => `<li><a href="${href(m[1])}" target="_blank" rel="noopener noreferrer">${esc(m[0])}</a><span>${saat(m[2])}</span></li>`).join('')}</ul>` : '';
   return `<article class="it${okunduMu(h) ? ' ok' : ''}" data-n="${n}">`
